@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TrayDeck.Core.Actions;
 using TrayDeck.Core.Data;
 using TrayDeck.Core.I18n;
 using TrayDeck.Core.Ipc;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Network;
+using TrayDeck.Core.Platform;
 using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Storage;
 
