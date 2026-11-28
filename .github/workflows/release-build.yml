@@ -81,7 +81,7 @@ jobs:
 
       - name: Build installers (Korean-first and English-first)
         run: |
-          makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
+          New-Item -ItemType Directory -Force dist | Out-Null; makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
           makensis -V2 -DEN_EDITION -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup_EN.exe" installer/setup.nsi
 
       - name: Signing / build report
