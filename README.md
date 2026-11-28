@@ -2,6 +2,11 @@
 
 Windows 11 PC ↔ Android 태블릿 스트림덱 + 실시간 PC 모니터링. 외부 서버·회원가입 없이 같은 LAN에서 TLS로 직접 연결합니다.
 
+**v1.5.0** — 앱 안 원클릭 업데이트(PC가 받은 APK를 태블릿에 전달) · 애니메이션 패치노트 · OBS/Discord/SMTC 연동 ·
+`net.http`·`net.ws`·`net.osc`·`net.udp`·`smarthome.ha` 액션 · 소리 반응형 테마 · 햅틱 · **Linux/macOS 호스트**와
+**아이폰/아이패드 설치형 웹 덱**(`https://<PC>:43728/deck/`) · GitHub Actions 4플랫폼 릴리스 파이프라인.
+자세한 내용은 [릴리스 노트](docs/RELEASE_NOTES_KO.md), 검증 범위는 [KNOWN_LIMITATIONS](docs/KNOWN_LIMITATIONS.md).
+
 | 산출물 | 경로 | 크기 | SHA-256 |
 |---|---|---|---|
 | Windows 설치 프로그램 | `dist/TRAY_Control_Deck_Setup.exe` | 65,617,087 B | `b224e731d7731b96b2d991b180da5c419859997e8e4f4536d678ec5b351aaa45` |
