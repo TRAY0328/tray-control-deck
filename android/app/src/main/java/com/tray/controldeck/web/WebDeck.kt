@@ -44,7 +44,10 @@ import org.json.JSONObject
 const val ORIGIN = "https://appassets.androidplatform.net"
 
 class AssetServer(private val ctx: Context, private val cache: AssetCache) : WebViewClient() {
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true // no navigation away
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val u = request.url
+        return "${u.scheme}://${u.host}" != ORIGIN // allow internal reloads/lang switches, block outside URLs
+    }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
         val url = request.url
