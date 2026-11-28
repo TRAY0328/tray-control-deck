@@ -296,11 +296,11 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
             }
             "bundleRollback" -> {
                 val ok = BundleManager.rollback(app, "user")
-                DeckJson.parseToJsonElement(JSONObject().put("ok", ok).put("state", BundleManager.state(app)).toString())
+                DeckJson.parseToJsonElement(JSONObject().put("ok", ok).put("state", BundleManager.state(app)).toString()).toString()
             }
             "bundleHealthy" -> {
                 val ok = BundleManager.markHealthy(app, s(0))
-                jsonOf("ok" to ok, "version" to (BundleManager.activeVersion(app) ?: ""))
+                jsonOf("ok" to ok, "version" to (BundleManager.activeVersion(app) ?: "")).toString()
             }
             // ── v1.6.0: the PIN/biometric gate in front of a dangerous button ──
             "bioStatus" -> BiometricGate.status(app).toString()
