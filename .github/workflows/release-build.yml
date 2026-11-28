@@ -49,6 +49,58 @@ jobs:
           python3 scripts/i18n-check.py
           git diff --exit-code --stat || (echo "::error::generated i18n modules are out of date (run scripts/i18n-build.py)"; exit 1)
 
+
+  # ── OTA web bundle: the hot-update ZIP the APK / Setup downloads (player UI, Studio UI, themes, four languages,
+  #    presets and the action catalogue). Versioned with the app, verified against this checkout, shipped as an artifact.
+  webbundle:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build tray-deck-web-bundle-<version>.zip
+        run: |
+          VERSION=$(grep -oP '<Version>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)
+          echo "bundle version $VERSION"
+          TRAY_BUNDLE_FIXED_TIME=1 python3 scripts/build-web-bundle.py --version "$VERSION"
+          python3 scripts/build-web-bundle.py --check "dist/tray-deck-web-bundle-$VERSION.zip"
+          (cd dist && sha256sum tray-deck-web-bundle-*.zip | tee web-bundle-sha256.txt)
+      - name: Manifest summary
+        run: |
+          unzip -p dist/tray-deck-web-bundle-*.zip bundle.json > /tmp/manifest.json
+          python3 -c "import json;m=json.load(open('/tmp/manifest.json'));print('version',m['version'],'min native',m['minNativeVersion'],'files',len(m['files']),'entry',m['entry'])"
+          echo "### OTA bundle" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat dist/web-bundle-sha256.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: dist/tray-deck-web-bundle-*.zip
+          if-no-files-found: error
+
+  # ── UI check: the real player and Studio pages in headless Chromium (every screen + the ten v1.6.0 interactions)
+  ui-check:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Playwright Chromium
+        run: |
+          python3 -m pip install --upgrade pip playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Render every screen and run the interactions
+        run: python3 scripts/v16-render-check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-check-screens
+          path: evidence/v1.6.0/
+          if-no-files-found: warn
+
   # ── Windows: engine + Studio + sensor helper, then two NSIS installers
   windows:
     needs: i18n
@@ -81,7 +133,7 @@ jobs:
 
       - name: Build installers (Korean-first and English-first)
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null; makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
+          makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
           makensis -V2 -DEN_EDITION -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup_EN.exe" installer/setup.nsi
 
       - name: Signing / build report
@@ -247,7 +299,7 @@ jobs:
 
   # ── collect: one checksum file for every artifact, then a release when asked
   release:
-    needs: [windows, linux, macos, android]
+    needs: [windows, linux, macos, android, webbundle, ui-check]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -261,7 +313,8 @@ jobs:
           sha256sum TRAY_Control_Deck_Setup.exe TRAY_Control_Deck_Setup_EN.exe \
                     TRAY_Control_Deck_Linux_x64.tar.gz TRAY_Control_Deck_macOS_arm64.tar.gz \
                     TRAY_Control_Deck_Tablet.apk TRAY_Control_Deck_Tablet_EN.apk \
-                    TRAY_Control_Deck_Phone.apk TRAY_Control_Deck_Phone_EN.apk > SHA256SUMS.txt
+                    TRAY_Control_Deck_Phone.apk TRAY_Control_Deck_Phone_EN.apk \
+                    tray-deck-web-bundle-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Version and signing summary
@@ -304,8 +357,8 @@ jobs:
           NOTES=docs/RELEASE_NOTES_EN.md
           [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/*.exe dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
+            gh release create "$TAG" dist/* --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
