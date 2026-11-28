@@ -19,3 +19,7 @@ dist/packs/
 # generated at build time from themes/runtime (Gradle genThemeAssets · Studio csproj link)
 android/app/src/main/assets/ui/fx/
 windows/src/TrayDeck.Studio/ui/fx/
+
+# python bytecode
+__pycache__/
+*.pyc
