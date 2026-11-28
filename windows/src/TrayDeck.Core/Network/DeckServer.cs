@@ -32,6 +32,7 @@ public interface IDeckEngine
     string AssetPath(string hash);
     string AssetMime(string hash);
     byte[]? MediaThumb(string hash);
+    JsonObject? ServedUpdateFile(string fileName);
     JsonObject? WolInfo();
     bool RemotePaused { get; }
     void OnSessionOnline(ClientSession s);

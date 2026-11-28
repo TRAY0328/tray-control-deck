@@ -38,8 +38,8 @@ public static class EngineIpc
     public static Dictionary<string, IpcServer.Handler> Build(EngineHost e)
     {
         var map = new Dictionary<string, IpcServer.Handler>(StringComparer.Ordinal);
-        void Reg(string method, IpcServer.Handler handler) => map[method] = handler;
-        void Reg(string method, Func<JsonObject, JsonNode?> syncHandler) => map[method] = p => Task.FromResult(syncHandler(p));
+        void Reg(string method, Func<JsonObject, JsonNode?> handler) => map[method] = p => Task.FromResult(handler(p));
+        void RegAsync(string method, IpcServer.Handler handler) => map[method] = handler;
 
         Reg("status.get", _ => new JsonObject
         {
@@ -209,12 +209,12 @@ public static class EngineIpc
             ["deviceId"] = d.DeviceId, ["name"] = d.FriendlyName, ["model"] = d.Model, ["pairedAt"] = d.PairedAt, ["revokedAt"] = d.RevokedAt, ["lastSeen"] = d.LastSeen, ["lastAddress"] = d.LastAddress,
             ["online"] = e.Server.Sessions.Any(s => s.DeviceId == d.DeviceId && s.Authenticated)
         }).ToArray()));
-        Reg("devices.revoke", async p => { await e.RevokeDevice(Req(p, "deviceId")); return JsonValue.Create(true); });
-        Reg("devices.forget", async p => { var id = Req(p, "deviceId"); await e.RevokeDevice(id); e.Devices.Forget(id); return JsonValue.Create(true); });
+        RegAsync("devices.revoke", async p => { await e.RevokeDevice(Req(p, "deviceId")); return JsonValue.Create(true); });
+        RegAsync("devices.forget", async p => { var id = Req(p, "deviceId"); await e.RevokeDevice(id); e.Devices.Forget(id); return JsonValue.Create(true); });
 
         // ── actions, macros, automation
         Reg("action.catalog", _ => J(ActionCatalog.All));
-        Reg("action.test", async p => (await e.TestAction(Json.Deserialize<ActionDef>(p["action"])!)).ToJson());
+        RegAsync("action.test", async p => (await e.TestAction(Json.Deserialize<ActionDef>(p["action"])!)).ToJson());
         Reg("macro.active", _ => J(e.Macros.Active.Select(r => new { r.ExecutionId, r.MacroId, r.Name, r.State, r.CompletedSteps, r.TotalSteps })));
         Reg("macro.cancel", p => e.Macros.Cancel(p["macroId"]?.ToString()).ToJson());
         Reg("macro.steps", p => J(e.Ledger.Steps(Req(p, "executionId")).Select(x => new { x.step, x.status, x.ts, x.log })));
@@ -238,9 +238,9 @@ public static class EngineIpc
         Reg("visualizer.setConsent", p => { e.SetVisualizerConsent(p["enabled"]?.GetValue<bool>() == true); return JsonValue.Create(true); });
 
         // ── v1.5.0 in-app update (manifest: GET /api/version on the public site)
-        Reg("update.check", async p => JsonNodeFrom(EngineHost.UpdateJson(await e.CheckForUpdateAsync(p["force"]?.GetValue<bool>() == true, CancellationToken.None))));
-        Reg("update.download", async p => await e.DownloadUpdateAsync(p["edition"]?.ToString() ?? (e.UiEnglish ? "en" : "ko"), CancellationToken.None));
-        Reg("update.install", async p => await e.InstallUpdateAsync(Req(p, "path"), CancellationToken.None));
+        RegAsync("update.check", async p => JsonNodeFrom(EngineHost.UpdateJson(await e.CheckForUpdateAsync(p["force"]?.GetValue<bool>() == true, CancellationToken.None))));
+        RegAsync("update.download", async p => await e.DownloadUpdateAsync(p["edition"]?.ToString() ?? (e.UiEnglish ? "en" : "ko"), CancellationToken.None));
+        RegAsync("update.install", async p => await e.InstallUpdateAsync(Req(p, "path"), CancellationToken.None));
         Reg("update.cache", _ => new JsonArray(e.CachedPackages().Select(p => (JsonNode)new JsonObject
         {
             ["id"] = p.Id, ["platform"] = p.Platform, ["edition"] = p.Edition, ["version"] = p.Version, ["fileName"] = p.FileName,
@@ -255,13 +255,13 @@ public static class EngineIpc
         });
 
         // ── v1.5.0 live integration state (OBS · Discord · media) and theme audio meter
-        Reg("integrations.status", async _ => e.IntegrationStatusJson(await e.Live.RefreshMediaAsync(CancellationToken.None)));
-        Reg("integrations.obs.test", async _ => (await e.ObsLink.TestAsync()).ToJson());
-        Reg("integrations.obs.scene", async p => (await e.ObsLink.SetSceneAsync(p["scene"]?.ToString(), (int)(p["step"]?.GetValue<int>() ?? 0))).ToJson());
-        Reg("integrations.obs.mic", async p => (await e.ObsLink.MicMuteAsync(p["mute"]?.GetValue<bool>())).ToJson());
-        Reg("integrations.discord.set", async p => (await e.Discord.SetAsync(p["mute"]?.GetValue<bool>(), p["deaf"]?.GetValue<bool>())).ToJson());
+        RegAsync("integrations.status", async _ => e.IntegrationStatusJson(await e.Live.RefreshMediaAsync(CancellationToken.None)));
+        RegAsync("integrations.obs.test", async _ => (await e.ObsLink.TestAsync()).ToJson());
+        RegAsync("integrations.obs.scene", async p => (await e.ObsLink.SetSceneAsync(p["scene"]?.ToString(), (int)(p["step"]?.GetValue<int>() ?? 0))).ToJson());
+        RegAsync("integrations.obs.mic", async p => (await e.ObsLink.MicMuteAsync(p["mute"]?.GetValue<bool>())).ToJson());
+        RegAsync("integrations.discord.set", async p => (await e.Discord.SetAsync(p["mute"]?.GetValue<bool>(), p["deaf"]?.GetValue<bool>())).ToJson());
         Reg("theme.audioStatus", _ => e.FxAudioStatusJson());
-        Reg("integrations.ha.test", async p => (await NetworkActions.HomeAssistantPingAsync(Req(p, "baseUrl"), p["token"]?.ToString() ?? e.Setting("ha.token"), CancellationToken.None)).ToJson());
+        RegAsync("integrations.ha.test", async p => (await NetworkActions.HomeAssistantPingAsync(Req(p, "baseUrl"), p["token"]?.ToString() ?? e.Setting("ha.token"), CancellationToken.None)).ToJson());
         Reg("theme.audioWatch", p => { e.StudioAudioWatch = p["on"]?.GetValue<bool>() == true; e.RefreshSpectrum(); return JsonValue.Create(e.StudioAudioWatch); });
 
         // ── data
@@ -300,7 +300,7 @@ public static class EngineIpc
             return JsonValue.Create(true);
         });
         // weather (opt-in, Open-Meteo, no key) — place search runs only when the user presses search in Studio
-        Reg("weather.geocode", async p => await e.Weather.GeocodeAsync(Req(p, "query"), CancellationToken.None));
+        RegAsync("weather.geocode", async p => await e.Weather.GeocodeAsync(Req(p, "query"), CancellationToken.None));
         Reg("weather.refresh", _ => { e.Weather.ForceRefresh(); return JsonValue.Create(true); });
         Reg("network.diagnostics", _ => new JsonObject
         {
@@ -312,7 +312,7 @@ public static class EngineIpc
         Reg("monitors.list", _ => J(e.Platform.Display.Monitors()));
         Reg("audio.sessions", _ => J(e.Platform.Audio.Sessions()));
         Reg("audio.devices", _ => J(e.Platform.Audio.Devices()));
-        Reg("media.sessions", async _ => J((await e.Platform.Media.GetSessionsAsync()).Select(m => new { m.SessionKey, m.AppId, m.Title, m.Artist, m.Status, m.CanSeek })));
+        RegAsync("media.sessions", async _ => J((await e.Platform.Media.GetSessionsAsync()).Select(m => new { m.SessionKey, m.AppId, m.Title, m.Artist, m.Status, m.CanSeek })));
         Reg("processes.top", p => J(e.Platform.Processes.Top(p["n"]?.GetValue<int>() ?? 15)));
         Reg("ping", _ => JsonValue.Create("pong"));
         return map;
