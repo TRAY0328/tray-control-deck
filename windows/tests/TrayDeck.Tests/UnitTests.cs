@@ -119,8 +119,9 @@ public class ValidatorTests
         p.Pages[0].Tiles.Add(new Tile { TileId = "dup", Row = 0, Col = 0, Label = "x" });
         p.Pages[0].Tiles.Add(new Tile { TileId = "oob", Row = 2, Col = 4, ColSpan = 3, Label = "y" });
         var errs = ProfileValidator.Validate(p).Select(e => e.Message).ToList();
-        Assert.Contains(errs, m => m.Contains("겹침"));
-        Assert.Contains(errs, m => m.Contains("범위"));
+        // two problems, in the active UI language: the overlap names the tile, the second is the out-of-bounds tile
+        Assert.Equal(2, errs.Count);
+        Assert.Contains(errs, m => m.Contains("t-browser"));
     }
 
     [Fact(DisplayName = "매크로 순환 참조 검출")]
@@ -129,7 +130,7 @@ public class ValidatorTests
         var p = DefaultProfileFactory.Create();
         p.Macros.Add(new MacroDef { MacroId = "a", Steps = [new MacroStep { Kind = StepKinds.Macro, MacroId = "b" }] });
         p.Macros.Add(new MacroDef { MacroId = "b", Steps = [new MacroStep { Kind = StepKinds.Macro, MacroId = "a" }] });
-        Assert.Contains(ProfileValidator.Validate(p), i => i.Message.Contains("순환"));
+        Assert.Contains(ProfileValidator.Validate(p), i => i.Message.Contains("a → b → a"));   // the loop itself, language-neutral
     }
 
     [Fact(DisplayName = "T024 100페이지/2,000타일 검증·직렬화 시간 기록")]

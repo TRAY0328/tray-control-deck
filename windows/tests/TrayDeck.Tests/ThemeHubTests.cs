@@ -183,7 +183,7 @@ public class ThemeHubTests : IDisposable
     private static JsonObject Respond(JsonNode payload, string? query = null)
     {
         var m = typeof(ThemeHub).GetMethod("Respond", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        var list = new JsonObject { ["hubUrl"] = "https://hub.example", ["fetchedAt"] = DateTime.UtcNow.ToString("O"), ["payload"] = payload };
+        var list = new JsonObject { ["hubUrl"] = "https://hub.example", ["fetchedAt"] = DateTime.UtcNow.ToString("O"), ["payload"] = payload.DeepClone() };
         return (JsonObject)m.Invoke(null, [list["hubUrl"]!.ToString(), list, query, false, false, null])!;
     }
 }
