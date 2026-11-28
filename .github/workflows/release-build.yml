@@ -304,8 +304,8 @@ jobs:
           NOTES=docs/RELEASE_NOTES_EN.md
           [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" dist/*.exe dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
+            gh release create "$TAG" dist/*.exe dist/*.tar.gz dist/*.apk dist/SHA256SUMS.txt --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
