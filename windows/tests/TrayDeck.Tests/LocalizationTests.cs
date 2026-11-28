@@ -46,13 +46,20 @@ public class LocalizationTests
 
     [Fact] public void ValidatorMessagesAreLocalized()
     {
-        L10n.SetLanguage("en");
-        var p = new Profile { SchemaVersion = 99 };
-        var issues = ProfileValidator.Validate(p);
-        Assert.Contains(issues, i => i.Message == "Unsupported schema version");
-        L10n.SetLanguage("ko");
-        var koIssues = ProfileValidator.Validate(p);
-        Assert.Contains(koIssues, i => i.Message == "지원하지 않는 스키마 버전");
+        // v1.5.0: ProfileValidator reads its messages from the catalogue through Loc (not the legacy L10n table).
+        var before = TrayDeck.Core.I18n.Loc.Lang;
+        try
+        {
+            TrayDeck.Core.I18n.Loc.Set("en");
+            var p = new Profile { SchemaVersion = 99 };
+            var issues = ProfileValidator.Validate(p);
+            Assert.Contains(issues, i => i.Message == "Unsupported schema version");
+
+            TrayDeck.Core.I18n.Loc.Set("ko");
+            var koIssues = ProfileValidator.Validate(p);
+            Assert.Contains(koIssues, i => i.Message == "지원하지 않는 스키마 버전");
+        }
+        finally { TrayDeck.Core.I18n.Loc.Lang = before; }
     }
 
     [Fact] public void ActionCatalogIsTranslatedInEveryLanguage()

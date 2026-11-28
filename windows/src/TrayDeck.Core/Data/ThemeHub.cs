@@ -290,7 +290,7 @@ public sealed class ThemeHub
             ["jsonUrl"] = Url(o["jsonUrl"] ?? o["themeUrl"] ?? o["definitionUrl"]),
             ["previewUrl"] = Url(o["previewUrl"] ?? o["preview"] ?? o["image"]),
             ["sha256"] = S("sha256") is { Length: > 0 } sh ? sh : S("hash") is { Length: > 0 } h2 ? h2 : null,
-            ["theme"] = theme,
+            ["theme"] = theme?.DeepClone(),
         };
 
         string? Url(JsonNode? n)

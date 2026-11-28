@@ -12,6 +12,17 @@ using TrayDeck.Core.Telemetry;
 
 namespace TrayDeck.Tests;
 
+/// <summary>
+/// The engine's default UI language follows the OS; CI runners are en-US while the engine's source strings
+/// (and the catalogue keys) are Korean. Pin Korean once so assertions on those strings are deterministic.
+/// </summary>
+internal static class TestDefaults
+{
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Init() => TrayDeck.Core.I18n.Loc.Lang = "ko";
+}
+
+
 /// <summary>TEST DOUBLE: records OS calls instead of performing them. Exists only in the test project.</summary>
 public sealed class RecordingPlatform : UnsupportedPlatform
 {
