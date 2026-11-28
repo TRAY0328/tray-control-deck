@@ -33,7 +33,7 @@ import zipfile
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_VERSION = '1.6.0'
+DEFAULT_VERSION = '1.6.1'
 SCHEMA = 1
 ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
