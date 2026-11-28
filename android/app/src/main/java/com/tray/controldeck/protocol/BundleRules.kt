@@ -60,7 +60,7 @@ object BundleRules {
 
     /** Rejects absolute paths, drive letters, `..`, control characters and Windows-hostile names. */
     fun safeRelativePath(path: String?): String? {
-        if (path.isNullOrWhiteSpace() || path.length > 200) return null
+        if (path.isNullOrBlank() || path.length > 200) return null
         val p = path.replace('\\', '/').trim()
         if (p.startsWith("/") || p.contains(':') || p.contains('\u0000')) return null
         val parts = p.split('/').filter { it.isNotEmpty() }

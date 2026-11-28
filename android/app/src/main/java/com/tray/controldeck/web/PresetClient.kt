@@ -16,7 +16,7 @@ import java.io.File
  *
  * The catalogue is a public HTTPS JSON list; the player cannot fetch it itself (the WebView runs with
  * `connect-src 'none'`), so the native side reads it, caches the last good copy and hands summaries to the UI.
- * Presets that ship inside the APK / active bundle (`presets/*.json`) are always listed, so the store still works on a
+ * Presets that ship inside the APK / active bundle (`presets/<name>.json`) are always listed, so the store still works on a
  * tablet without internet. Import itself is done by the PC (preset.import over the deck session), which sanitises the
  * deck: no privileged actions, risky actions forced to confirm, local paths removed.
  */
