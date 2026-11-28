@@ -37,3 +37,29 @@ PC→태블릿: `profile.manifest`, `page.suggest`, `page.select`, `action.accep
 
 ## 오류 코드
 `windows/src/TrayDeck.Core/Protocol/ErrorCodes.cs` — 코드·한국어 문구·해결 방법·재시도 가능 여부. 모든 오류 메시지에 correlationId 포함.
+
+---
+
+## v1.6.0 추가분
+
+### OTA 웹 번들 (`bundle.*`)
+
+| 방향 | 이름 | 내용 |
+|---|---|---|
+| HTTP | `GET https://tray-control-deck.pages.dev/api/version` | `bundle`(또는 `bundles[]`) 블록: `version`, `minNativeVersion`, `fileName`, `size`, `sha256`, `downloadUrl`, `fileCount`. `bundles[]`는 `platform`으로 고른다 |
+| Android 브리지 | `bundleState` / `bundleCheck` / `bundleApply` / `bundleRollback` / `bundleHealthy` | 현재 활성 번들·확인·적용(진행률은 `bundleProgress` 이벤트)·롤백·health 보고 |
+| IPC | `bundle.status` / `bundle.check` / `bundle.apply` / `bundle.rollback` | PC 쪽과 동일한 의미. `bundle.apply`는 다운로드→SHA-256→스테이징→원자 스왑까지 수행 |
+
+번들 ZIP 레이아웃: `bundle.json`(모든 파일의 `sha256`·`bytes`) + `deck/` + `studio/` + `themes/` + `i18n/` +
+`presets/` + `catalog/actions.json` + `catalog/tiles.json`. 적용 규칙: `minNativeVersion <= 현재 앱 버전`일 때만,
+health 2회 미보고면 직전 번들로 자동 롤백.
+
+### 기기 측 프로필 편집·복원·프리셋 (WS)
+
+| 메시지 | 요청 본문 | 결과 |
+|---|---|---|
+| `profile.edit` | `{profile, baseRevision, note}` | `profile.edit.result {ok, revision, issues[]}` — PC가 검증 후 리비전 커밋(충돌 시 실패) |
+| `deck.restore` | `{profile, name}` | `deck.restore.result {ok, profileId, issues[]}` — 새 프로필로 추가 |
+| `preset.import` | `{presetId, preset}` | `preset.import.result {ok, profileId, version, warnings[], blocked[]}` — `script.run` 등 제거 후 적용 |
+
+이 세 메시지는 프로필을 **바꾸는** 요청이므로 세션 인증이 필요하고, 엔진이 검증에 실패하면 기존 프로필을 그대로 둡니다.

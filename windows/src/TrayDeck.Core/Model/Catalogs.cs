@@ -7,6 +7,10 @@ public sealed record ActionTypeInfo(string Type, string Category, string NameKo,
 {
     /// <summary>Stable id of the category (the UI translates it: action.cat.&lt;key&gt;).</summary>
     public string CategoryKey => ActionCatalog.CategoryKeys.GetValueOrDefault(Category, "other");
+    /// <summary>English name shown by English UIs and by the English action catalogue (falls back to the Korean name).</summary>
+    public string NameEn => ActionCatalogEnglish.Name.GetValueOrDefault(Type, NameKo);
+    /// <summary>English category label (falls back to the Korean category).</summary>
+    public string CategoryEn => ActionCatalogEnglish.Category.GetValueOrDefault(Category, Category);
 }
 
 /// <summary>Spec §07.1 action catalog. Every entry here has a real handler (see ActionDispatcher / tablet).</summary>

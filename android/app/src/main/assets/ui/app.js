@@ -46,6 +46,8 @@ window.deck = {
       case 'media': S.media = p; refreshMedia(); if (p && p.thumbHash && p.thumbHash !== S.mediaThumbHash) loadThumb(p.thumbHash); break;
       case 'spectrum': S.spectrum = p; drawSpectrum(); break;
       case 'fxAudio': S.fxAudio = p; pageFx?.setAudio?.(p); ambFx?.setAudio?.(p); break;
+      case 'bundleProgress': { const box = document.querySelector('.bupd'); box?._progress?.(p?.percent ?? 0); break; }
+      case 'bundleState': S.bundle = p; paintBundleRow(); break;
       case 'update': S.update = p; paintUpdateBanner(); break;
       case 'pcUpdate': S.pcUpdate = p; paintUpdateBanner(); break;
       case 'updateProgress': { const bar = document.querySelector('.uprog i'), lb = document.querySelector('.uprog span'); if (bar) bar.style.width = (p.percent || 0) + '%'; if (lb) lb.textContent = t('deck.update.downloading', { percent: p.percent ?? 0 }); break; }
@@ -101,10 +103,10 @@ function sheet(title, bodyEl) {
   $('#overlay').append(scrim, sh); setOverlay(1);
   return close;
 }
-function dialog({ title, body, okText = t('deck.run'), cancelText = t('deck.cancel'), danger = false, countdown = 0 }) {
+function dialog({ title, body, okText = t('deck.run'), cancelText = t('deck.cancel'), danger = false, countdown = 0, icon: icName = 'warn' }) {
   return new Promise(res => {
     const scrim = h('div', 'scrim'); const d = h('div', 'dialog glass');
-    d.innerHTML = `<div class="ic">${icon('warn')}</div><h3>${esc(title)}</h3><p>${esc(body)}</p>` +
+    d.innerHTML = `<div class="ic">${icon(icName)}</div><h3>${esc(title)}</h3><p>${esc(body)}</p>` +
       (countdown ? `<div class="countdown" style="--cd:${countdown}s"><span>${t('deck.safetyCheck')}</span><i></i></div>` : '') +
       `<div class="row"><button class="btn ghost" data-v="0">${esc(cancelText)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-v="1">${esc(okText)}</button></div>`;
     const ok = d.querySelector('[data-v="1"]');
@@ -266,6 +268,16 @@ function buildDeck() {
   goTo(S.page, false);
   attachPager();
   drawTop(); drawOffline(); drawSync(); paintUpdateBanner();
+  if (EDIT.on) {
+    const bar = h('div', 'editbar glass');
+    bar.innerHTML = `<b>${esc(t('deck.edit.mode'))}</b><span class="sp"></span><button class="btn sm ghost" id="eAdd">${esc(t('deck.edit.add'))}</button><button class="btn sm ghost" id="eDash">${esc(t('deck.dashboard.add'))}</button><button class="btn sm ghost" id="eCancel">${esc(t('common.cancel'))}</button><button class="btn sm primary" id="eSave">${esc(t('deck.edit.save'))}</button>`;
+    el.append(bar);
+    bar.querySelector('#eCancel').onclick = () => exitEdit(false);
+    bar.querySelector('#eSave').onclick = () => commitEdit();
+    bar.querySelector('#eAdd').onclick = () => addTile();
+    bar.querySelector('#eDash').onclick = () => addDashboardTile();
+    requestAnimationFrame(() => bar.classList.add('in'));
+  }
   show('deck');
   resubscribe();
   armIdle();
@@ -377,6 +389,7 @@ function buildTile(tile, i, theme) {
     case 'slideshow': buildSlideshow(reg, inn); break;
     case 'nowPlaying': buildNowPlaying(reg, inn); break;
     case 'visualizer': buildVisualizer(reg, inn); break;
+    case 'dashboard': buildDashboard(reg, inn); break;
     default: inn.innerHTML = `<div class="empty">${esc(tile.label)}</div>`;
   }
   reg.update();
@@ -397,6 +410,7 @@ function buildAction(reg, inn) {
   if (img && tile.style.imageMode !== 'icon') { el.prepend(Object.assign(h('img', 'cover'), { src: img, style: `opacity:${tile.style.imageOpacity ?? 1}` }), h('div', 'shade')); }
   const ico = iconRef.startsWith('asset:') ? `<img src="/files/${iconRef.slice(6)}">` : (img && tile.style.imageMode === 'icon') ? `<img src="${img}">` : icon(iconRef);
   inn.innerHTML = `<div class="ico tdi">${ico}</div>${tile.style?.showLabel !== false ? `<div class="lbl tdl">${esc(tile.label)}</div>` : ''}<div class="badge-off">${t('deck.offline.badge')}</div>`;
+  if (tile.lock) el.append(Object.assign(h('div', 'lockic'), { innerHTML: icon('shield'), title: tile.lock.hint || t('deck.edit.lock') }));
   const status = h('div', 'status'); el.append(status);
   let lastRun = null;
   reg.update = () => {
@@ -429,40 +443,83 @@ function buildAction(reg, inn) {
   gestures(el, tile, (g, e) => onGesture(tile, g, e));
 }
 
+/** Same rule as the desktop GestureKeys.FromDrag / Android BundleRules.gesture (28 px, 700 ms). */
+function classifyGesture(dx, dy, ms) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (Math.max(ax, ay) >= 28 && ms <= 700) return ax >= ay ? (dx > 0 ? 'swipeRight' : 'swipeLeft') : (dy > 0 ? 'swipeDown' : 'swipeUp');
+  return 'tap';
+}
 function gestures(el, tile, cb) {
   const hasLong = !!tile.bindings?.longPress, hasDouble = !!tile.bindings?.doubleTap;
+  const swipes = !!(tile.bindings?.swipeUp || tile.bindings?.swipeDown || tile.bindings?.swipeLeft || tile.bindings?.swipeRight);
   const LP = S.profile?.settings?.longPressMs || 500, DT = S.profile?.settings?.doubleTapMs || 280;
   let down = null, lpTimer = null, waitSecond = null, lastTap = 0;
+  // Per-button haptics: the tile's pattern when it has one, otherwise the phase default.
+  const buzz = kind => call('haptic', tile.haptic?.pattern && tile.haptic.pattern !== 'none' ? tile.haptic.pattern : kind, tile.haptic?.intensity ?? -1);
+  const clearRing = () => { el.querySelector('.lpring')?.remove(); };
+  const clearTrail = () => { el._trail?.remove(); el._trail = null; };
   el.addEventListener('pointerdown', e => {
     if (pager.swiping) return;
-    down = { x: e.clientX, y: e.clientY, id: e.pointerId, fired: false };
+    down = { x: e.clientX, y: e.clientY, id: e.pointerId, fired: false, moved: false, t: performance.now() };
     if (richFx()) { const r = el.getBoundingClientRect(); el.style.setProperty('--rx', (((e.clientY - r.top) / r.height - .5) * -14).toFixed(1) + 'deg'); el.style.setProperty('--ry', (((e.clientX - r.left) / r.width - .5) * 14).toFixed(1) + 'deg'); }
     el.classList.add('pressed');
-    if (hasLong && richFx()) { el.querySelector('.lpring')?.remove(); const ring = h('span', 'lpring'); ring.style.setProperty('--lp', LP + 'ms'); el.append(ring); }
+    if (hasLong && richFx()) { clearRing(); const ring = h('span', 'lpring'); ring.style.setProperty('--lp', LP + 'ms'); el.append(ring); }
     const th = tileTheme(el, tile); if (th) fxPress(el, e.clientX, e.clientY, th); pageFx?.touch(e.clientX, e.clientY);
     if (waitSecond) { clearTimeout(waitSecond); waitSecond = null; down.second = true; }
-    if (hasLong) lpTimer = setTimeout(() => { if (down) { down.fired = true; el.classList.remove('pressed'); el.querySelector('.lpring')?.classList.add('full'); setTimeout(() => el.querySelector('.lpring')?.remove(), 450); call('haptic', 'long'); cb('longPress', e); } }, LP);
+    if (hasLong) lpTimer = setTimeout(() => { if (down) { down.fired = true; down.moved = true; el.classList.remove('pressed'); el.querySelector('.lpring')?.classList.add('full'); setTimeout(clearRing, 450); buzz('long'); cb('longPress', e); } }, LP);
   });
-  const cancel = () => { clearTimeout(lpTimer); el.classList.remove('pressed'); el.querySelector('.lpring')?.remove(); down = null; };
-  el.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) cancel(); });
+  const cancel = () => { clearTimeout(lpTimer); el.classList.remove('pressed'); clearRing(); clearTrail(); down = null; };
   el.addEventListener('pointercancel', cancel);
-  el.addEventListener('pointerleave', cancel);
+  el.addEventListener('pointerleave', () => { if (down && !down.moved) cancel(); });
   el._cancelPress = cancel;
+  el.addEventListener('pointermove', e => {
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y, dist = Math.hypot(dx, dy);
+    if (dist <= 12 || down.fired) return;
+    down.moved = true;
+    clearTimeout(lpTimer); el.classList.remove('pressed'); clearRing();
+    if (swipes && richFx()) {
+      // swipe feedback is a single composited layer: translate + scale + opacity, no blur, no layout
+      if (!el._trail) { el._trail = h('i', 'swipetrail'); el.append(el._trail); }
+      const k = Math.min(1, dist / 110);
+      el._trail.style.transform = `translate3d(${(dx * .55).toFixed(1)}px,${(dy * .55).toFixed(1)}px,0) scale(${(0.4 + k * 0.9).toFixed(2)})`;
+      el._trail.style.opacity = String(Math.min(.8, dist / 90));
+    }
+  });
   el.addEventListener('pointerup', e => {
-    if (!down) return;
-    clearTimeout(lpTimer); el.classList.remove('pressed'); if (!down.fired) el.querySelector('.lpring')?.remove();
-    const d = down; down = null;
+    if (!down || e.pointerId !== down.id) return;
+    clearTimeout(lpTimer); el.classList.remove('pressed'); if (!down.fired) clearRing();
+    const d = down; down = null; clearTrail();
     if (d.fired) return;
-    if (d.second) { cb('doubleTap', e); return; }
-    if (hasDouble) { waitSecond = setTimeout(() => { waitSecond = null; cb('tap', e); }, DT); return; }
+    const dx = e.clientX - d.x, dy = e.clientY - d.y, dur = performance.now() - d.t;
+    const g = classifyGesture(dx, dy, dur);
+    if (d.second && g === 'tap') { buzz('tap'); cb('doubleTap', e); return; }
+    if (g !== 'tap') {
+      if (swipes && tile.bindings?.[g]) { buzz('tap'); cb(g, e); return; }
+      // a swipe the tile does not map must not fire the tap action by accident
+      if (d.moved) return;
+    }
+    if (d.moved && g === 'tap') return;
+    if (hasDouble) { waitSecond = setTimeout(() => { waitSecond = null; buzz('tap'); cb('tap', e); }, DT); return; }
     const now = Date.now(); if (now - lastTap < (tile.debounceMs ?? 250)) return; lastTap = now;
-    call('haptic', 'tap'); cb('tap', e);
+    buzz('tap'); cb('tap', e);
   });
 }
 
 async function onGesture(tile, g) {
-  const a = action(tile.bindings?.[g]?.actionId);
+  // Editing: a tap opens the tile's editor instead of running anything.
+  if (EDIT.on) { editTile(tile.tileId); return; }
+  // A gesture the tile does not map falls back to its tap action instead of doing nothing.
+  let key = g, binding = tile.bindings?.[key];
+  if (!binding && key !== 'tap') { key = 'tap'; binding = tile.bindings?.tap; }
+  const a = action(binding?.actionId);
   if (!a) return;
+  // Locked buttons ask for the PIN / biometric before anything leaves the tablet — including local page moves.
+  let confirmed = false;
+  if (lockActive(tile)) {
+    if (!await passGate(tile)) return;
+    confirmed = true;
+  }
   if (a.type === 'deck.page') { const t = a.args?.pageId || 'home'; t === 'next' ? goTo(S.page + 1) : t === 'prev' ? goTo(S.page - 1) : goToId(t === 'home' ? S.profile.homePageId : t); return; }
   if (a.type === 'deck.ambient') { enterAmbient(); return; }
   if (a.type === 'pc.wake') { wake(); return; }
@@ -472,9 +529,9 @@ async function onGesture(tile, g) {
     const msg = { 'pc.shutdown': t('deck.action.shutdown', { seconds: secs }),
       'pc.restart': t('deck.action.restart', { seconds: secs }), 'pc.sleep': t('deck.action.sleep'), 'pc.lock': t('deck.action.lock') }[a.type] || t('deck.action.confirmGeneric');
     if (!await dialog({ title: a.name || a.type, body: msg, danger: a.riskClass === 'high', countdown: a.riskClass === 'high' ? 2 : 0 })) return;
-    call('invoke', tile.tileId, g, true); return;
+    call('invoke', tile.tileId, key, true); return;
   }
-  call('invoke', tile.tileId, g, false);
+  call('invoke', tile.tileId, key, confirmed);
 }
 
 async function wake() {
@@ -600,10 +657,32 @@ function buildSlider(reg, inn) {
     const svEl = inn.querySelector('.sv'), nv = v == null ? '—' : String(Math.round(v)); if (svEl.textContent !== nv) { svEl.textContent = nv; if (richFx()) { svEl.classList.remove('bump'); void svEl.offsetWidth; svEl.classList.add('bump'); } }
   };
   const valAt = e => { const r = ctl.getBoundingClientRect(); const f = vert ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width; let v = c.min + clamp(f, 0, 1) * (c.max - c.min); if (c.step > 0) v = c.min + Math.round((v - c.min) / c.step) * c.step; return v; };
+  let lastV = null, lastT = 0, vel = 0;
+  const buzz = kind => call('haptic', tile.haptic?.pattern && tile.haptic.pattern !== 'none' ? tile.haptic.pattern : kind, tile.haptic?.intensity ?? -1);
   captureDrag(ctl, {
-    start: e => { dragging = true; local = valAt(e); draw(local); call('control', tile.tileId, 'start', { value: local }); },
-    move: e => { local = valAt(e); draw(local); const n = performance.now(); if (n - seqThrottle > 33) { seqThrottle = n; call('control', tile.tileId, 'move', { value: local }); } },
-    end: () => { dragging = false; call('control', tile.tileId, 'end', { value: local }); },
+    start: e => { dragging = true; local = valAt(e); lastV = local; lastT = performance.now(); vel = 0; draw(local); call('control', tile.tileId, 'start', { value: local }); },
+    move: e => {
+      const now = performance.now(); const v = valAt(e);
+      if (lastV != null && now > lastT) vel = (v - lastV) / Math.max(1, now - lastT);
+      if (Math.abs(v - (lastV ?? v)) >= (c.step || 1)) buzz('tick'); // one tick per step, like a real wheel
+      lastV = v; lastT = now; local = v; draw(local);
+      if (now - seqThrottle > 33) { seqThrottle = now; call('control', tile.tileId, 'move', { value: local }); }
+    },
+    end: () => {
+      dragging = false;
+      const projected = c.step > 0 ? c.min + Math.round((clamp(local + vel * 140, c.min, c.max) - c.min) / c.step) * c.step : clamp(local + vel * 140, c.min, c.max);
+      const to = clamp(projected, c.min, c.max);
+      if (Math.abs(to - local) < (c.step || 1) / 2) { call('control', tile.tileId, 'end', { value: local }); return; }
+      // Momentum: visual glide on transform/width for ~300 ms, then one final value — never a stream of stale values.
+      const t0 = performance.now(), from = local, dur = 300;
+      const glide = now2 => {
+        const k = Math.min(1, (now2 - t0) / dur), e2 = 1 - Math.pow(1 - k, 3);
+        local = from + (to - from) * e2; draw(local);
+        if (k < 1) { requestAnimationFrame(glide); return; }
+        call('control', tile.tileId, 'end', { value: local });
+      };
+      requestAnimationFrame(glide);
+    },
   });
   reg.update = () => { if (!dragging) draw(controlValue(tile)); };
 }
@@ -614,10 +693,35 @@ function buildDial(reg, inn) {
   let local = null, dragging = false, prevA = 0;
   const draw = v => { const f = v == null ? 0 : clamp((v - c.min) / (c.max - c.min), 0, 1); d.querySelector('.dv').style.strokeDashoffset = 100 - f * 100; d.querySelector('.dvv').textContent = v == null ? '—' : Math.round(v); };
   const ang = e => { const r = d.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+  let vel = 0, lastT = 0;
+  const buzz = kind => call('haptic', tile.haptic?.pattern && tile.haptic.pattern !== 'none' ? tile.haptic.pattern : kind, tile.haptic?.intensity ?? -1);
   captureDrag(d, {
-    start: e => { dragging = true; local = controlValue(tile) ?? c.min; prevA = ang(e); call('control', tile.tileId, 'start', { value: local }); },
-    move: e => { const a = ang(e); let dd = a - prevA; if (dd > 180) dd -= 360; if (dd < -180) dd += 360; prevA = a; local = clamp(local + dd / 270 * (c.max - c.min), c.min, c.max); if (c.step > 0) local = c.min + Math.round((local - c.min) / c.step) * c.step; draw(local); const n = performance.now(); if (n - seqThrottle > 40) { seqThrottle = n; call('control', tile.tileId, 'move', { value: local }); } },
-    end: () => { dragging = false; call('control', tile.tileId, 'end', { value: local }); },
+    start: e => { dragging = true; local = controlValue(tile) ?? c.min; prevA = ang(e); vel = 0; lastT = performance.now(); call('control', tile.tileId, 'start', { value: local }); },
+    move: e => {
+      const a = ang(e), now = performance.now(); let dd = a - prevA; if (dd > 180) dd -= 360; if (dd < -180) dd += 360; prevA = a;
+      if (now > lastT) vel = dd / Math.max(1, now - lastT);
+      lastT = now;
+      const before = local;
+      local = clamp(local + dd / 270 * (c.max - c.min), c.min, c.max);
+      if (c.step > 0) local = c.min + Math.round((local - c.min) / c.step) * c.step;
+      if (Math.abs(local - before) >= (c.step || 1)) buzz('tick');
+      draw(local);
+      if (now - seqThrottle > 40) { seqThrottle = now; call('control', tile.tileId, 'move', { value: local }); }
+    },
+    end: () => {
+      dragging = false;
+      const to = clamp(local + vel * 26, c.min, c.max);
+      const target = c.step > 0 ? c.min + Math.round((to - c.min) / c.step) * c.step : to;
+      if (Math.abs(target - local) < (c.step || 1) / 2) { call('control', tile.tileId, 'end', { value: local }); return; }
+      const t0 = performance.now(), from = local, dur = 260;
+      const glide = now => {
+        const k = Math.min(1, (now - t0) / dur), e2 = 1 - Math.pow(1 - k, 3);
+        local = from + (target - from) * e2; draw(local);
+        if (k < 1) { requestAnimationFrame(glide); return; }
+        call('control', tile.tileId, 'end', { value: local });
+      };
+      requestAnimationFrame(glide);
+    },
   });
   reg.update = () => { if (!dragging) draw(controlValue(tile)); };
 }
@@ -931,7 +1035,7 @@ function attachPager() {
 // ───────────────────────── subscriptions & idle ─────────────────────────
 function resubscribe() {
   const ps = pages(); const ids = new Set(); let spectrum = false;
-  for (const k of [S.page - 1, S.page, S.page + 1]) { const pg = ps[k]; if (!pg) continue; for (const t of pg.tiles) { (t.sensor?.sensorIds || []).forEach(x => ids.add(x)); if (t.kind === 'weather') WEATHER_IDS.forEach(x => ids.add(x)); if (t.kind === 'visualizer' && k === S.page) spectrum = true; } }
+  for (const k of [S.page - 1, S.page, S.page + 1]) { const pg = ps[k]; if (!pg) continue; for (const t of pg.tiles) { (t.sensor?.sensorIds || []).forEach(x => ids.add(x)); if (t.kind === 'weather') WEATHER_IDS.forEach(x => ids.add(x)); if (t.kind === 'dashboard') ((t.dashboard?.items?.length ? t.dashboard.items : DASH_DEFAULT.items) || []).forEach(it => { const id2 = dashResolve(it.sensorId); if (id2) ids.add(id2); }); if (t.kind === 'visualizer' && k === S.page) spectrum = true; } }
   if (S.ambient) { (S.profile?.ambient?.sensorIds || []).forEach(x => ids.add(x)); if (S.profile?.ambient?.mode === 'media') spectrum = true; }
   const fxAudio = audioThemeOn();
   call('subscribe', [...ids], spectrum, fxAudio);
@@ -1129,6 +1233,19 @@ function openSettings() {
     (() => { const r = row(t('deck.settings.gfx'), t('deck.settings.gfxHint'),
       seg([['auto', t('deck.settings.auto')], ['max', t('deck.gfx.max')], ['balanced', t('deck.gfx.balanced')], ['saver', t('deck.gfx.saver')]], S.prefs.gfx || 'auto', v => { set('gfx', v); startPageFx(S.page); onGfx(pageFx?.level?.() || v, pageFx?.stats?.() || {}); }));
       const now = h('span'); now.id = 'gfxNow'; now.textContent = gfxText(); r.querySelector('small').prepend(now, h('br')); return r; })(),
+    row(t('deck.settings.perf'), t('deck.settings.perfHint'), seg([['auto', t('deck.settings.auto')], ['quality', t('deck.settings.perfQuality')], ['eco', t('deck.settings.perfEco')]], perfMode(), v => setPerf(v))),
+    row(t('deck.settings.mic'), t('deck.settings.micHint'), sw(!!S.prefs.mic, v => setMic(v))),
+    row(t('deck.settings.editor'), t('deck.settings.editorHint'), (() => { const b2 = h('button', 'btn sm', esc(t('deck.edit.enter'))); b2.id = 'edOpen'; b2.onclick = () => { close(); enterEdit(); }; return b2; })()),
+    row(t('deck.settings.presets'), t('deck.settings.presetsHint'), (() => { const b2 = h('button', 'btn sm', esc(t('deck.presets.open'))); b2.id = 'psOpen'; b2.onclick = () => { close(); openPresets(true); }; return b2; })()),
+    row(t('deck.settings.backup'), t('deck.settings.backupHint'), (() => {
+      const ex = h('button', 'btn sm ghost', esc(t('deck.backup.export'))); ex.id = 'bkEx';
+      ex.onclick = () => { close(); exportDeck(); };
+      const im = h('button', 'btn sm ghost', esc(t('deck.backup.import'))); im.id = 'bkIm';
+      im.onclick = () => { close(); importDeck(); };
+      const wrap = h('div', 'row'); wrap.style.cssText = 'gap:8px;flex-wrap:nowrap'; wrap.append(ex, im); return wrap;
+    })()),
+    row(t('deck.settings.bundle'), (() => { const s2 = h('span'); s2.id = 'bundleNow'; s2.textContent = t('deck.bundle.builtin'); return s2; })(),
+      (() => { const b2 = h('button', 'btn sm', esc(t('deck.bundle.open'))); b2.id = 'bOpen'; b2.onclick = () => openBundleUpdate(); return b2; })()),
     row(t('deck.settings.rtt'), t('deck.settings.rttHint'), sw(S.prefs.showRtt, v => { set('showRtt', v); drawTop(); })),
     row(t('deck.settings.haptics'), t('deck.settings.hapticsHint'), h('div', { class: 'row', style: { gap: '10px', flexWrap: 'nowrap' } }, sw(S.prefs.haptics, v => { set('haptics', v); if (v) call('haptic', 'tap'); }),
       (() => { const r = h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round((S.prefs.hapticStrength ?? .8) * 100), class: 'hstr', style: 'width:110px' }); r.oninput = () => { S.prefs.hapticStrength = r.value / 100; }; r.onchange = () => { set('hapticStrength', r.value / 100); call('haptic', 'tap'); }; return r; })())),
@@ -1147,6 +1264,7 @@ function openSettings() {
   u.onclick = async () => { if (await dialog({ title: t('deck.settings.unpairTitle'), body: t('deck.settings.unpairBody'), okText: t('deck.settings.unpairOk'), danger: true })) { close(); call('unpair'); S.profile = null; renderPair(); show('pair'); } };
   acts.append(d, u); b.append(kv, acts);
   const close = sheet(t('deck.settings.title'), b);
+  paintBundleRow();
 }
 async function openDiagnostics() {
   const list = h('ul', 'diag', t('deck.diag.intro'));
@@ -1166,6 +1284,522 @@ async function onEvent(e) {
     case 'ambient': enterAmbient(); break;
     case 'confirm': { const ok = await dialog({ title: t('deck.event.macroConfirm'), body: e.message, okText: t('deck.event.continue'), cancelText: t('deck.event.stop') }); call('answerConfirm', e.confirmId, ok); break; }
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+// v1.6.0 — OTA web bundle, 60 fps budget, in-app editor, gestures, dashboard, lock gate,
+//          sound-reactive theme, backup/restore, preset store.
+//
+// Animation rule for everything below: only `transform`, `opacity` and `clip-path` are animated, so the compositor
+// does the work and the S23 Ultra keeps 60 fps. Blur (`backdrop-filter`) and particle counts are the *only* things
+// "eco" mode removes — the movement itself stays, it just stops sampling the backdrop.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+
+// ───────────────────────── 1. performance budget (60 fps on the phone) ─────────────────────────
+const PERF = { mode: 'auto', level: 'hi', avg: 0, slow: 0, fast: 0, frames: 0, last: 0, watch: 0 };
+function perfMode() { return S.prefs?.perf || S.profile?.settings?.performance || 'auto'; }
+function applyPerf() {
+  const eco = PERF.level === 'eco';
+  document.documentElement.classList.toggle('perf-eco', eco);
+  document.documentElement.classList.toggle('perf-hi', !eco);
+  document.documentElement.dataset.perf = PERF.level;
+}
+/** Auto: measures real frame time for a second at a time; two slow windows in a row → eco, two fast → back to hi. */
+function startPerfWatch() {
+  if (PERF.watch) return;
+  const tick = ts => requestAnimationFrame(tick);
+  requestAnimationFrame(tick);
+  const iv = setInterval(() => {
+    const m = perfMode();
+    if (m === 'eco') { if (PERF.level !== 'eco') { PERF.level = 'eco'; applyPerf(); } return; }
+    if (m === 'quality') { if (PERF.level !== 'hi') { PERF.level = 'hi'; applyPerf(); } return; }
+    const f = perfFrames();
+    if (!f.n) return;
+    PERF.avg = f.sum / f.n;
+    if (PERF.avg > 21) { PERF.slow++; PERF.fast = 0; } else if (PERF.avg < 15) { PERF.fast++; PERF.slow = 0; } else { PERF.slow = PERF.fast = 0; }
+    const next = PERF.slow >= 2 ? 'eco' : PERF.fast >= 3 ? 'hi' : PERF.level;
+    if (next !== PERF.level) { PERF.level = next; applyPerf(); }
+  }, 1200);
+  PERF.watch = iv;
+}
+let _perfFrames = { n: 0, sum: 0, last: 0 };
+function perfFrames() { const r = { n: _perfFrames.n, sum: _perfFrames.sum }; _perfFrames = { n: 0, sum: 0, last: 0 }; return r; }
+(function perfSampler() {
+  const step = ts => {
+    if (_perfFrames.last) {
+      const dt = ts - _perfFrames.last;
+      if (dt > 0 && dt < 400 && document.visibilityState === 'visible') { _perfFrames.n++; _perfFrames.sum += dt; }
+    }
+    _perfFrames.last = ts;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})();
+function setPerf(mode) {
+  S.prefs.perf = mode; call('setPref', 'perf', mode);
+  PERF.slow = PERF.fast = 0;
+  if (mode === 'eco') PERF.level = 'eco'; else if (mode === 'quality') PERF.level = 'hi';
+  applyPerf();
+  startPageFx(S.page);
+}
+
+// ───────────────────────── 2. OTA web bundle (update centre) ─────────────────────────
+const BUNDLE_STEPS = ['download', 'verify', 'activate'];
+function bundleVersion() { return S.bundle?.activeVersion || ''; }
+function openBundleUpdate() {
+  let close = null;
+  const box = h('div', 'bupd');
+  const head = h('div', 'bupd-head');
+  const nowV = bundleVersion() || t('deck.bundle.builtin');
+  head.innerHTML = `<div class="bupd-ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" class="tr"/><circle cx="22" cy="22" r="19" class="fl"/></svg><b class="tick">${icon('ok')}</b></div>
+    <div><b>${esc(t('deck.bundle.installed', { version: nowV }))}</b><small>${esc(t('deck.bundle.native', { version: S.version || '' }))}</small></div>`;
+  const bar = h('div', 'bupd-bar', '<i></i>');
+  const steps = h('div', 'bupd-steps');
+  const stepKey = k => ({ download: 'deck.bundle.step.download', verify: 'deck.bundle.step.verify', activate: 'deck.bundle.step.activate' }[k]);
+  BUNDLE_STEPS.forEach((k, i) => { const r = h('div', 'bupd-step', `<span class="si">${i + 1}</span><span class="st">${esc(t(stepKey(k)))}</span><span class="sd"></span>`); r.dataset.step = k; steps.append(r); });
+  const notes = h('div', 'bupd-notes');
+  const noteLines = ['deck.bundle.note.1', 'deck.bundle.note.2', 'deck.bundle.note.3', 'deck.bundle.note.4', 'deck.bundle.note.5'];
+  noteLines.forEach((k, i) => { const c = h('div', 'bupd-note', esc(t(k))); c.style.setProperty('--d', i * 90 + 'ms'); notes.append(c); });
+  const row2 = h('div', 'row');
+  const go = h('button', 'btn primary', esc(t('deck.bundle.apply')));
+  const check = h('button', 'btn ghost', esc(t('deck.bundle.check')));
+  row2.append(go, check);
+  box.append(head, bar, steps, notes, row2);
+  const mark = (k, state, sub) => { const r = steps.querySelector(`[data-step="${k}"]`); if (!r) return; r.classList.remove('on', 'done', 'fail'); if (state) r.classList.add(state); if (sub) r.querySelector('.sd').textContent = sub; };
+  const setBar = pct => { bar.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(100, pct)) / 100})`; };
+  box._progress = pct => { setBar(pct); mark('download', 'on', pct + '%'); };
+
+  check.onclick = async () => {
+    check.disabled = true; check.style.opacity = .5;
+    const r = await callAsync('bundleCheck');
+    check.disabled = false; check.style.opacity = 1;
+    if (!r?.ok) { toast(t('deck.bundle.failed', { error: r?.error || '' }), 'warn'); return; }
+    if (r.requiresNativeUpdate) { await dialog({ title: t('deck.bundle.needsApp'), body: t('deck.bundle.needsAppBody', { version: r.minNativeVersion || '' }), okText: t('common.confirm') }); return; }
+    if (!r.available) { toast(t('deck.bundle.upToDate')); return; }
+    toast(t('deck.bundle.available', { version: r.version || '' }));
+  };
+  go.onclick = async () => {
+    const info = await callAsync('bundleCheck');
+    if (!info?.ok) { toast(t('deck.bundle.failed', { error: info?.error || '' }), 'warn'); return; }
+    if (info.requiresNativeUpdate) { await dialog({ title: t('deck.bundle.needsApp'), body: t('deck.bundle.needsAppBody', { version: info.minNativeVersion || '' }), okText: t('common.confirm') }); return; }
+    go.disabled = true; go.style.opacity = .5;
+    mark('download', 'on', '0%'); mark('verify', '', ''); mark('activate', '', '');
+    const r = await callAsync('bundleApply');
+    if (!r?.ok) {
+      mark('download', 'fail', r?.error || '');
+      go.disabled = false; go.style.opacity = 1;
+      toast(t('deck.bundle.failed', { error: r?.error || '' }), 'warn'); return;
+    }
+    setBar(100); mark('download', 'done', '100%');
+    mark('verify', 'done', r.sha256 ? r.sha256.slice(0, 10) + '…' : '');
+    mark('activate', 'done', 'v' + (r.version || ''));
+    S.bundle = r.state || S.bundle;
+    box.classList.add('done');
+    paintBundleRow();
+    const ok = await dialog({ title: t('deck.bundle.ready', { version: r.version || '' }), body: t('deck.bundle.readyBody'), okText: t('deck.bundle.reload'), icon: 'refresh' });
+    if (ok) location.reload();
+  };
+  const box2 = h('div');
+  box2.append(h('p', null, esc(t('deck.bundle.body'))), box);
+  close = sheet(t('deck.bundle.title'), box2);
+}
+function paintBundleRow() {
+  const el = $('#bundleNow'); if (!el) return;
+  const v = bundleVersion();
+  el.textContent = v ? t('deck.bundle.installed', { version: v }) : t('deck.bundle.builtin');
+}
+
+// ───────────────────────── 3. PIN / biometric gate ─────────────────────────
+const LOCK = { fails: 0, until: 0 };
+const b64ToBuf = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const bufToB64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+async function pbkdf2(pin, saltB64, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64ToBuf(saltB64), iterations, hash: 'SHA-256' }, key, 256);
+  return bufToB64(bits);
+}
+async function hashPin(pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const saltB64 = btoa(String.fromCharCode(...salt));
+  const h = await pbkdf2(pin, saltB64, 120000);
+  return `pbkdf2-sha256$120000$${saltB64}$${h}`;
+}
+async function verifyPin(pin, stored) {
+  try {
+    const [algo, iter, salt, hash] = String(stored).split('$');
+    if (algo !== 'pbkdf2-sha256' || !salt || !hash) return false;
+    const got = await pbkdf2(pin, salt, Math.max(1000, Math.min(1000000, parseInt(iter, 10) || 120000)));
+    return got.length === hash.length && got === hash;
+  } catch { return false; }
+}
+function lockActive(tile) {
+  const lk = tile?.lock;
+  return !!lk && ['pin', 'biometric', 'both'].includes(lk.mode) && (!!lk.pinHash || lk.mode !== 'pin');
+}
+/** Returns true when the gate was passed. Never unlocks because it failed — only an explicit success does. */
+async function passGate(tile) {
+  const lk = tile.lock || {};
+  const hint = lk.hint ? `\n${lk.hint}` : '';
+  if (Date.now() < LOCK.until) {
+    toast(t('deck.lock.wait', { seconds: Math.ceil((LOCK.until - Date.now()) / 1000) }), 'warn');
+    return false;
+  }
+  if (lk.mode === 'biometric' || lk.mode === 'both') {
+    const st = await callAsync('bioStatus');
+    if (st?.available) {
+      const r = await callAsync('bioPrompt', tile.tileId, tile.label || t('deck.lock.title'), t('deck.lock.reason'));
+      if (r?.ok) return true;
+      if (r?.error && r.error !== 'cancelled') toast(t('deck.lock.bioFailed'), 'warn');
+      if (lk.mode === 'biometric') return false;
+    } else if (lk.mode === 'biometric') {
+      toast(t('deck.lock.noBiometric'), 'warn');
+      if (!lk.pinHash) return false;
+    }
+  }
+  if (!lk.pinHash) return false;
+  const pin = await askPin(t('deck.lock.title'), t('deck.lock.pinBody') + hint);
+  if (pin == null) return false;
+  if (await verifyPin(pin, lk.pinHash)) { LOCK.fails = 0; return true; }
+  LOCK.fails++;
+  if (LOCK.fails >= 5) { LOCK.until = Date.now() + (lk.lockoutSec || 60) * 1000; LOCK.fails = 0; }
+  call('haptic', 'reject');
+  toast(t('deck.lock.wrong'), 'warn');
+  return false;
+}
+function askPin(title, body) {
+  return new Promise(res => {
+    const scrim = h('div', 'scrim');
+    const d = h('div', 'dialog glass pinpad');
+    d.innerHTML = `<div class="ic">${icon('lock')}</div><h3>${esc(title)}</h3><p>${esc(body)}</p><div class="pindots"></div><div class="pinkeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, 'del'].map(k => k === '' ? '<i></i>' : `<button class="pk" data-k="${k}">${k === 'del' ? icon('x') : k}</button>`).join('')}</div>`;
+    let pin = '';
+    const dots = d.querySelector('.pindots');
+    const draw = () => { dots.innerHTML = pin.split('').map(() => '<i></i>').join('') + Array.from({ length: Math.max(0, 4 - pin.length) }, () => '<i class="e"></i>').join(''); };
+    draw();
+    const done = v => { clearTimeout(t); scrim.remove(); d.remove(); setOverlay(-1); res(v); };
+    d.querySelectorAll('.pk').forEach(b => b.onclick = () => {
+      const k = b.dataset.k;
+      if (k === 'del') pin = pin.slice(0, -1); else if (pin.length < 12) pin += k;
+      call('haptic', 'tick'); draw();
+      if (pin.length >= 4) { clearTimeout(t); t = setTimeout(() => done(pin), 420); }
+    });
+    let t = setTimeout(() => done(null), 45000);
+    scrim.onclick = () => done(null); d.dataset.close = '1'; d._close = () => done(null);
+    $('#overlay').append(scrim, d); setOverlay(1);
+  });
+}
+
+// ───────────────────────── 4. live PC dashboard tile ─────────────────────────
+const DASH_DEFAULT = { windowSec: 60, items: [
+  { sensorId: 'cpu.usage.total', label: 'CPU', unit: '%', style: 'line', min: 0, max: 100 },
+  { sensorId: 'gpu.nv.0.load', label: 'GPU', unit: '%', style: 'line', min: 0, max: 100 },
+  { sensorId: 'gpu.nv.0.temp', label: 'GPU', unit: '°C', style: 'gauge' },
+  { sensorId: 'mem.load', label: 'RAM', unit: '%', style: 'bar', min: 0, max: 100 },
+  { sensorId: 'net.total.rx', label: 'NET', unit: 'B/s', style: 'line' },
+  { sensorId: 'game.fps', label: 'FPS', unit: '', style: 'line' },
+] };
+const DASH_ALIASES = {
+  cpu: ['cpu.usage.total', 'cpu.usage', 'cpu.load'], gpu: ['gpu.nv.0.load', 'gpu.load', 'gpu.amd.0.load'],
+  gpuTemp: ['gpu.nv.0.temp', 'gpu.temp', 'gpu.amd.0.temp'], ram: ['mem.load', 'mem.percent'], ramUsed: ['mem.used'],
+  netRx: ['net.total.rx', 'net.rx'], netTx: ['net.total.tx', 'net.tx'], fps: ['game.fps', 'presentmon.fps'],
+};
+function dashResolve(id) {
+  const list = DASH_ALIASES[id];
+  if (list) { for (const x of list) if (x in S.catalog) return x; }
+  return (id in S.catalog) ? id : null;
+}
+function dashSeries(id, win) {
+  const hist = S.hist[id] || [];
+  const now = hist.length ? hist[hist.length - 1][0] : Date.now();
+  return hist.filter(p => p[0] >= now - win * 1000 && p[1] != null);
+}
+function buildDashboard(reg, inn) {
+  const { tile } = reg;
+  const cfg = (tile.dashboard?.items?.length ? tile.dashboard : DASH_DEFAULT);
+  const win = cfg.windowSec || tile.dashboard?.windowSec || 60;
+  inn.innerHTML = `<div class="dash"></div>`;
+  const box = inn.querySelector('.dash');
+  const rows = [];
+  for (const item of cfg.items.slice(0, 8)) {
+    const id = dashResolve(item.sensorId) || item.sensorId;
+    const row = h('div', `drow ${item.style || 'line'}`);
+    row.innerHTML = `<div class="dh"><span class="dl">${esc(item.label || id)}</span><b class="dv">—</b></div>
+      <div class="dg"><svg viewBox="0 0 100 26" preserveAspectRatio="none"><path class="a" d=""></path><path class="l" d=""></path></svg><i class="fill"></i></div>`;
+    box.append(row);
+    rows.push({ item, id, el: row, val: row.querySelector('.dv'), line: row.querySelector('path.l'), area: row.querySelector('path.a'), fill: row.querySelector('.fill'), shown: null, target: null, anim: 0 });
+  }
+  const unitOf = id => S.catalog[id]?.unit ?? '';
+  const tones = ['var(--accent)', 'var(--accent2)', 'var(--accent3)', 'var(--ok)', 'var(--warn)', 'var(--accent)'];
+  rows.forEach((r, i) => r.el.style.setProperty('--dc', tones[i % tones.length]));
+  const draw = () => {
+    rows.forEach(r => {
+      const v = S.tele[r.id] || {};
+      const status = v.s || 'OK';
+      const unit = r.item.unit ?? unitOf(r.id);
+      const num = status === 'OK' ? (typeof v.v === 'number' ? v.v : null) : null;
+      // count-up: animate the shown number toward the target instead of snapping
+      if (num != null) {
+        if (r.shown == null || cfg.countUp === false) r.shown = num;
+        r.target = num;
+        if (!r.anim) {
+          const step = () => {
+            if (!r.el.isConnected) { r.anim = 0; return; }
+            if (r.target == null || r.shown == null) { r.anim = 0; return; }
+            const d = r.target - r.shown;
+            if (Math.abs(d) < (Math.abs(r.target) > 100 ? 1 : 0.02)) { r.shown = r.target; r.anim = 0; r.val.textContent = fmt(r.shown, unit, unit === '%' ? 0 : 1); return; }
+            r.shown += d * 0.22; r.val.textContent = fmt(r.shown, unit, unit === '%' ? 0 : 1);
+            r.anim = requestAnimationFrame(step);
+          };
+          r.anim = requestAnimationFrame(step);
+        }
+      } else {
+        r.shown = null; r.val.textContent = fmt(v.v, unit, 0, status);
+      }
+      const pts = dashSeries(r.id, win);
+      const { line, area } = svgLine(pts, win, r.item.min, r.item.max, 100, 26);
+      r.line.setAttribute('d', line); r.area.setAttribute('d', area);
+      const lo = r.item.min ?? 0, hi = r.item.max ?? Math.max(1, ...pts.map(p => p[1] || 0));
+      const f = num == null ? 0 : clamp((num - lo) / (hi - lo || 1), 0, 1);
+      r.fill.style.transform = `scaleX(${f})`;
+      r.el.classList.toggle('is-off', status !== 'OK');
+    });
+  };
+  reg.update = draw;
+  for (const r of rows) { if (!listeners.tele.has(r.id)) listeners.tele.set(r.id, new Set()); listeners.tele.get(r.id).add(draw); }
+  draw();
+}
+
+// ───────────────────────── 5. deck editor (no PC Studio needed) ─────────────────────────
+// The editor edits a *copy* of the profile (S.profile is swapped while editing), so nothing changes on the PC until
+// the user saves. Saving goes through profile.edit: the PC validates it, makes a revision and broadcasts it to every deck.
+const EDIT = { on: false, real: null, tileId: null };
+const EDIT_ICONS = ['power', 'volume', 'mute', 'mic', 'play', 'next', 'prev', 'app', 'folder', 'keyboard', 'mouse', 'monitor', 'camera', 'record', 'bolt', 'wifi', 'clock', 'timer', 'note', 'calendar', 'grid', 'music', 'gamepad', 'video', 'globe', 'star', 'lock', 'shield', 'home', 'settings', 'activity'];
+function enterEdit() {
+  if (!S.profile || S._real) return;
+  EDIT.real = S.profile;
+  EDIT.on = true;
+  S.profile = JSON.parse(JSON.stringify(S.profile));
+  document.documentElement.classList.add('editing');
+  buildDeck();
+  toast(t('deck.edit.hint'), '');
+}
+function exitEdit(save) {
+  if (!EDIT.on) return;
+  EDIT.on = false; EDIT.tileId = null;
+  document.documentElement.classList.remove('editing');
+  if (!save && EDIT.real) S.profile = EDIT.real;
+  EDIT.real = null;
+  buildDeck();
+}
+async function commitEdit() {
+  const d = S.profile;
+  if (!d) return;
+  const close = sheet(t('deck.edit.saving'), h('div', 'dim small', esc(t('deck.edit.savingBody'))));
+  const r = await callAsync('profileEdit', d, d.revision ?? -1, t('deck.edit.note'));
+  close();
+  if (r?.ok) {
+    d.revision = r.revision;
+    const real = EDIT.real; EDIT.real = null; EDIT.on = false;
+    document.documentElement.classList.remove('editing');
+    S.profile = d;
+    toast(t('deck.edit.saved', { revision: r.revision }));
+    buildDeck();
+    return;
+  }
+  const issues = (r?.issues || []).map(i => `• ${i.message || i}`).slice(0, 6).join('\n');
+  const stale = r?.error === 'revision';
+  await dialog({ title: t('deck.edit.failed'), body: (stale ? t('deck.edit.stale') + '\n' : '') + (issues || r?.error || ''), okText: t('common.confirm') });
+}
+function editTile(tileId) {
+  const pg = pages()[S.page];
+  const tile = pg?.tiles.find(x => x.tileId === tileId);
+  if (!tile) return;
+  EDIT.tileId = tileId;
+  const b = h('div', 'ed');
+  const field = (label, ctl) => { const r = h('label', 'edf'); r.append(h('span', null, esc(label)), ctl); return r; };
+  const input = (v, on, ph) => { const i = h('input', 'edin'); i.value = v ?? ''; if (ph) i.placeholder = ph; i.oninput = () => on(i.value); return i; };
+  const sel = (opts, cur, on) => { const s = h('select', 'eds'); opts.forEach(([v, l]) => { const o = h('option', null, esc(l)); o.value = v; if (v === cur) o.selected = true; s.append(o); }); s.onchange = () => on(s.value); return s; };
+  const label = field(t('deck.edit.label'), input(tile.label, v => { tile.label = v; }));
+  const iconGrid = h('div', 'edicons');
+  EDIT_ICONS.forEach(n => { const c = h('button', `ic ${tile.iconRef === n ? 'on' : ''}`, icon(n)); c.title = n; c.onclick = () => { tile.iconRef = n; iconGrid.querySelectorAll('button').forEach(x => x.classList.remove('on')); c.classList.add('on'); }; iconGrid.append(c); });
+  const colors = ['', '#5b8cff', '#3fd6e0', '#b26bff', '#37d58a', '#f5b23c', '#ff5a64', '#ffffff'];
+  const swatches = h('div', 'edcolors');
+  colors.forEach(c => {
+    const s = h('button', 'sw' + (((tile.style?.accent || '') === c) ? ' on' : ''));
+    s.style.background = c || 'var(--surface2)'; if (!c) s.textContent = '×';
+    s.onclick = () => { tile.style = { ...(tile.style || {}), accent: c || null }; swatches.querySelectorAll('.sw').forEach(x => x.classList.remove('on')); s.classList.add('on'); };
+    swatches.append(s);
+  });
+  const actOpts = [['', t('deck.edit.none')], ...(S.profile.actions || []).map(a => [a.actionId, a.name || a.type])];
+  const gestureRow = (key, labelKey) => field(t(labelKey), sel(actOpts, tile.bindings?.[key]?.actionId || '', v => {
+    tile.bindings = { ...(tile.bindings || {}) };
+    if (v) tile.bindings[key] = { actionId: v }; else delete tile.bindings[key];
+  }));
+  const haptics = ['light', 'short', 'double', 'heavy', 'tick', 'success', 'warning', 'none'];
+  const hapName = k => ({ light: 'deck.haptic.light', short: 'deck.haptic.short', double: 'deck.haptic.double', heavy: 'deck.haptic.heavy', tick: 'deck.haptic.tick', success: 'deck.haptic.success', warning: 'deck.haptic.warning', none: 'deck.haptic.none' }[k]);
+  const hap = field(t('deck.edit.haptic'), seg(haptics.map(k => [k, t(hapName(k))]), tile.haptic?.pattern || 'light', v => { tile.haptic = { pattern: v, intensity: tile.haptic?.intensity ?? 0.8 }; call('haptic', v, tile.haptic.intensity); }));
+  const hapI = Object.assign(h('input', 'edrange'), { type: 'range', min: 0, max: 100, step: 5, value: Math.round((tile.haptic?.intensity ?? 0.8) * 100) });
+  hapI.onchange = () => { tile.haptic = { pattern: tile.haptic?.pattern || 'light', intensity: hapI.value / 100 }; call('haptic', tile.haptic?.pattern === 'none' ? 'tick' : (tile.haptic?.pattern || 'tick'), tile.haptic.intensity); };
+  const lockSw = sw(!!tile.lock, v => { tile.lock = v ? { mode: 'both', pinHash: '', lockoutSec: 60 } : null; renderLock(); });
+  const lockBox = h('div', 'edlock');
+  const renderLock = () => {
+    lockBox.innerHTML = '';
+    if (!tile.lock) return;
+    lockBox.append(field(t('deck.edit.lockMode'), seg([['pin', t('deck.lock.modePin')], ['biometric', t('deck.lock.modeBio')], ['both', t('deck.lock.modeBoth')]], tile.lock.mode, v => { tile.lock.mode = v; })),
+      field(t('deck.edit.pin'), (() => {
+        const b2 = h('button', 'btn sm ghost', esc(tile.lock.pinHash ? t('deck.edit.pinChange') : t('deck.edit.pinSet')));
+        b2.onclick = async () => {
+          const p1 = await askPin(t('deck.edit.pinSet'), t('deck.edit.pinRule'));
+          if (!p1) return;
+          const p2 = await askPin(t('deck.edit.pinSet'), t('deck.edit.pinAgain'));
+          if (p1 !== p2) { toast(t('deck.edit.pinMismatch'), 'warn'); return; }
+          tile.lock.pinHash = await hashPin(p1);
+          toast(t('deck.edit.pinSaved')); renderLock();
+        };
+        return b2;
+      })()),
+      field(t('deck.edit.lockHint'), input(tile.lock.hint || '', v => { tile.lock.hint = v || null; })));
+  };
+  renderLock();
+  const pad = h('div', 'edpad');
+  const move = (dr, dc) => {
+    const g = pg.grid, nx = tile.col + dc, ny = tile.row + dr;
+    if (nx < 0 || ny < 0 || nx + tile.colSpan > g.columns || ny + tile.rowSpan > g.rows) return;
+    const clash = pg.tiles.some(o => o !== tile && o.row < ny + tile.rowSpan && o.row + o.rowSpan > ny && o.col < nx + tile.colSpan && o.col + o.colSpan > nx);
+    if (clash) { toast(t('deck.edit.occupied'), 'warn'); return; }
+    tile.row = ny; tile.col = nx; buildDeck(); close();
+  };
+  [['left', 0, -1], ['up', -1, 0], ['down', 1, 0], ['right', 0, 1]].forEach(([k, dr, dc]) => {
+    const bt = h('button', 'btn sm ghost', esc(t({ up: 'deck.edit.move.up', left: 'deck.edit.move.left', right: 'deck.edit.move.right', down: 'deck.edit.move.down' }[k]))); bt.onclick = () => move(dr, dc); pad.append(bt);
+  });
+  const del = h('button', 'btn danger', esc(t('deck.edit.delete')));
+  del.onclick = async () => {
+    if (!await dialog({ title: t('deck.edit.deleteTitle'), body: t('deck.edit.deleteBody', { label: tile.label || tile.kind }), okText: t('deck.edit.delete'), danger: true })) return;
+    pg.tiles = pg.tiles.filter(x => x !== tile); buildDeck(); close();
+  };
+  b.append(label, field(t('deck.edit.icon'), iconGrid), field(t('deck.edit.accent'), swatches),
+    gestureRow('tap', 'deck.edit.tap'), gestureRow('longPress', 'deck.edit.long'), gestureRow('doubleTap', 'deck.edit.double'),
+    gestureRow('swipeUp', 'deck.edit.swipeUp'), gestureRow('swipeDown', 'deck.edit.swipeDown'), gestureRow('swipeLeft', 'deck.edit.swipeLeft'), gestureRow('swipeRight', 'deck.edit.swipeRight'),
+    hap, field(t('deck.edit.hapticStrength'), hapI), field(t('deck.edit.lock'), lockSw), lockBox, field(t('deck.edit.position'), pad), del);
+  if (tile.kind === 'dashboard') {
+    const items = h('div', 'eddash');
+    const cfg = tile.dashboard?.items?.length ? tile.dashboard : DASH_DEFAULT;
+    cfg.items.forEach((it, i) => {
+      const rowEl = h('div', 'eddrow', `<span>${esc(it.label || it.sensorId)}</span>`);
+      const chip = h('button', 'btn sm ghost', esc(t('deck.edit.remove')));
+      chip.onclick = () => { tile.dashboard = { windowSec: cfg.windowSec, countUp: true, items: cfg.items.filter((_, k) => k !== i) }; rowEl.remove(); };
+      rowEl.append(chip); items.append(rowEl);
+    });
+    b.append(field(t('deck.edit.dashboard'), items));
+  }
+  const close = sheet(`${t('deck.edit.tile')} · ${tile.kind}`, b);
+}
+function addTile() {
+  const pg = pages()[S.page]; if (!pg) return;
+  const g = pg.grid;
+  let spot = null;
+  for (let r = 0; r < g.rows && !spot; r++) for (let c = 0; c < g.columns; c++) {
+    if (pg.tiles.some(t2 => t2.row <= r && t2.row + t2.rowSpan > r && t2.col <= c && t2.col + t2.colSpan > c)) continue;
+    spot = { r, c }; break;
+  }
+  if (!spot) { toast(t('deck.edit.full'), 'warn'); return; }
+  if (!EDIT.on) enterEdit();
+  const pg2 = pages()[S.page];
+  const tile = { tileId: 't' + Math.random().toString(16).slice(2, 10), kind: 'action', row: spot.r, col: spot.c, rowSpan: 1, colSpan: 1, label: t('deck.edit.newTile'), iconRef: 'star', style: {}, bindings: {} };
+  pg2.tiles.push(tile);
+  buildDeck();
+  setTimeout(() => editTile(tile.tileId), 80);
+}
+function addDashboardTile() {
+  if (!EDIT.on) enterEdit();
+  const pg = pages()[S.page]; if (!pg) return;
+  const g = pg.grid;
+  const tile = { tileId: 'd' + Math.random().toString(16).slice(2, 10), kind: 'dashboard', row: 0, col: 0, rowSpan: Math.min(2, g.rows), colSpan: Math.min(2, g.columns), label: t('deck.dashboard.title'), iconRef: 'activity', style: {}, bindings: {}, dashboard: JSON.parse(JSON.stringify(DASH_DEFAULT)) };
+  let placed = false;
+  for (let r = 0; r + tile.rowSpan <= g.rows && !placed; r++) for (let c = 0; c + tile.colSpan <= g.columns; c++) {
+    if (pg.tiles.some(o => o.row < r + tile.rowSpan && o.row + o.rowSpan > r && o.col < c + tile.colSpan && o.col + o.colSpan > c)) continue;
+    tile.row = r; tile.col = c; placed = true; break;
+  }
+  if (!placed) { toast(t('deck.edit.full'), 'warn'); return; }
+  pg.tiles.push(tile); buildDeck();
+}
+
+// ───────────────────────── 6. backup / restore ─────────────────────────
+function deckDoc() {
+  return { kind: 'traydeck.deck', schemaVersion: 1, appVersion: S.version || '', exportedAt: new Date().toISOString(), device: navigator.userAgent, profile: S.profile };
+}
+async function exportDeck() {
+  if (!S.profile) return;
+  const name = `tray-deck-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.json`;
+  const r = await callAsync('backupSave', JSON.stringify(deckDoc()), name);
+  if (r?.ok) toast(t('deck.backup.saved', { name: r.name || name })); else toast(t('deck.backup.failed', { error: r?.error || '' }), 'warn');
+}
+async function importDeck() {
+  const r = await callAsync('backupOpen');
+  if (r?.cancelled) return;
+  if (!r?.ok) { toast(t('deck.backup.openFailed', { error: r?.error || '' }), 'warn'); return; }
+  let doc;
+  try { doc = JSON.parse(r.text); } catch { toast(t('deck.backup.invalid'), 'warn'); return; }
+  if (doc?.kind !== 'traydeck.deck' || !doc.profile || !Array.isArray(doc.profile.pages)) { toast(t('deck.backup.invalid'), 'warn'); return; }
+  const tiles = (doc.profile.pages || []).reduce((n, p) => n + (p.tiles?.length || 0), 0);
+  if (!await dialog({ title: t('deck.backup.confirmTitle'), body: t('deck.backup.confirmBody', { name: doc.profile.name || r.name || '', pages: doc.profile.pages.length, tiles }), okText: t('deck.backup.restore') })) return;
+  const res = await callAsync('deckRestore', doc.profile, doc.profile.name || t('deck.backup.imported'));
+  if (res?.ok) { toast(t('deck.backup.restored', { name: doc.profile.name || '' })); if (res.issues?.length) toast(t('deck.backup.missing', { count: res.issues.length }), 'warn'); }
+  else toast(t('deck.backup.failed', { error: res?.error || (res?.issues || []).join(', ') }), 'warn');
+}
+
+// ───────────────────────── 7. community preset store ─────────────────────────
+function openPresets(force = false) {
+  const b = h('div', 'pres');
+  const list = h('div', 'preslist', `<div class="dim small">${esc(t('deck.presets.loading'))}</div>`);
+  b.append(list);
+  const close = sheet(t('deck.presets.title'), b);
+  const draw = (presets, error) => {
+    list.innerHTML = '';
+    if (error) list.append(h('div', 'dim small', esc(t('deck.presets.offline', { error }))));
+    if (!presets.length) { list.append(h('div', 'dim small', esc(t('deck.presets.empty')))); return; }
+    presets.forEach((p, i) => {
+      const lang2 = lang;
+      const name = p.names?.[lang2] || p.name;
+      const desc = p.descriptions?.[lang2] || p.description || '';
+      const card = h('div', 'pcard');
+      card.style.setProperty('--d', i * 60 + 'ms');
+      card.innerHTML = `<div class="pc-h"><b>${esc(name)}</b><span class="pc-cat">${esc(t({ game: 'deck.presets.cat.game', stream: 'deck.presets.cat.stream', coding: 'deck.presets.cat.coding', general: 'deck.presets.cat.general' }[p.category] || 'deck.presets.cat.general'))}</span></div>
+        <div class="pc-m">${esc(p.author || t('deck.presets.community'))} · ${esc(t('deck.presets.size', { pages: p.pages || 0 }))}</div>
+        ${desc ? `<p class="pc-d">${esc(desc)}</p>` : ''}
+        <div class="pc-tags">${(p.tags || []).slice(0, 4).map(x => `<span>${esc(x)}</span>`).join('')}</div>`;
+      const go = h('button', 'btn sm primary', esc(t('deck.presets.import')));
+      go.onclick = async () => {
+        go.disabled = true; go.style.opacity = .5;
+        const ok = await dialog({ title: t('deck.presets.importTitle', { name }), body: t('deck.presets.importBody'), okText: t('deck.presets.import') });
+        if (!ok) { go.disabled = false; go.style.opacity = 1; return; }
+        const r = await callAsync('presetImport', p.id);
+        if (r?.ok) {
+          toast(t('deck.presets.imported', { name: r.name || name }));
+          if (r.warnings?.length) toast(t('deck.presets.warnings', { count: r.warnings.length }), 'warn');
+          close(); setTimeout(() => { S.prefs.lastPage = r.profileId; }, 10);
+        } else { toast(t('deck.backup.failed', { error: (r?.issues || [r?.error]).filter(Boolean).join(', ') }), 'warn'); go.disabled = false; go.style.opacity = 1; }
+      };
+      card.append(go); list.append(card);
+    });
+  };
+  callAsync('presetsList', force).then(r => draw(r?.presets || [], r?.error)).catch(() => draw([], 'error'));
+}
+
+// ───────────────────────── 8. sound-reactive theme (device microphone) ─────────────────────────
+async function setMic(on) {
+  if (on) {
+    let r = await callAsync('fxMic', true);
+    if (r?.error === 'permission') {
+      const p = await callAsync('micPermission');
+      if (!p?.ok) { toast(t('deck.settings.micHint'), 'warn'); S.prefs.mic = false; call('setPref', 'mic', false); return; }
+      r = await callAsync('fxMic', true);
+    }
+    if (!r?.ok) { toast(t('deck.settings.micHint'), 'warn'); S.prefs.mic = false; call('setPref', 'mic', false); return; }
+  } else {
+    call('fxMic', false);
+  }
+  S.prefs.mic = on; call('setPref', 'mic', on);
+  toast(on ? t('deck.mic.on') : t('deck.mic.off'));
 }
 
 // ───────────────────────── boot ─────────────────────────
@@ -1193,6 +1827,8 @@ function boot() {
   if (firstRunLanguage()) return; // the reload after a pick starts the app normally
   const init = call('ready');
   S.version = init?.version || '';
+  S.bundle = init?.bundle || null;
+  S.nativeVersion = S.version;
   if (init?.formFactor === 'phone') { PHONE = true; document.documentElement.classList.add('phone'); }
   if (init) {
     Object.assign(S.prefs, init.prefs || {});
@@ -1200,10 +1836,18 @@ function boot() {
     S.profile = init.profile || null;
   }
   applyMotion();
+  // 60 fps budget: the saved choice first, then real measurements decide between quality and eco.
+  PERF.mode = S.prefs.perf || S.profile?.settings?.performance || 'auto';
+  PERF.level = PERF.mode === 'eco' ? 'eco' : 'hi';
+  applyPerf(); startPerfWatch();
   setTimeout(() => {
     $('#splash').classList.add('out'); setTimeout(() => $('#splash').remove(), 700);
     if (S.profile) buildDeck(); else onLink(null);
     maybePatchNotes();
+    // The bundle the page was loaded from reports health only after the deck actually painted — that is what makes
+    // the OTA switch permanent instead of the next start rolling it back.
+    const bv = (() => { try { return new URLSearchParams(location.search).get('bundle') || ''; } catch { return ''; } })();
+    if (bv) call('bundleHealthy', bv);
   }, document.documentElement.classList.contains('rm') ? 150 : 1500);
 }
 boot();

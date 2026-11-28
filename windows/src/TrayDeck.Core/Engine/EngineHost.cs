@@ -138,6 +138,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         var interrupted = Ledger.MarkInterrupted();
         if (interrupted > 0) Log.Warn("ledger", "UNKNOWN_OUTCOME_MARKED", $"{interrupted} commands had no terminal state after restart; not re-executed");
         EnsureProfile();
+        ApplyBundleAtStartup();
         TelemetryStore.Recorded = Settings.Get("history.sensors", new HashSet<string> { "cpu.usage.total", "mem.load", "gpu.nv.0.load", "gpu.nv.0.temp", "cpu.temp.package", "net.total.rx", "net.total.tx", "disk.total.read", "disk.total.write", "game.fps" });
         TelemetryStore.RawRetention = TimeSpan.FromHours(Settings.Get("history.rawHours", 24));
         TelemetryStore.AggRetention = TimeSpan.FromDays(Settings.Get("history.aggDays", 30));
@@ -381,6 +382,9 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         switch (e.Type)
         {
             case MessageTypes.ActionInvoke: await InvokeAction(s, b); break;
+            case MessageTypes.ProfileEdit: HandleProfileEdit(s, b); break;
+            case MessageTypes.DeckRestore: HandleDeckRestore(s, b); break;
+            case MessageTypes.PresetImport: HandlePresetImport(s, b); break;
             case MessageTypes.ActionQuery:
             {
                 var rid = b.RequireString("requestId", 64);

@@ -33,6 +33,9 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import com.tray.controldeck.protocol.Ui
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONObject
 
 /**
  * Hosts the HTML Player UI (assets/ui) inside a WebView. All content is local: /ui/... from APK assets and
@@ -51,7 +54,12 @@ class AssetServer(private val ctx: Context, private val cache: AssetCache) : Web
             path.startsWith("/ui/") -> {
                 val name = path.removePrefix("/ui/")
                 if (name.contains("..")) deny()
-                else try { WebResourceResponse(mimeOf(name), "utf-8", ctx.assets.open("ui/$name")) } catch (_: Exception) { notFound() }
+                else {
+                    // v1.6.0: an active OTA bundle wins over the copy inside the APK; a missing file falls back to it.
+                    val hot = BundleManager.uiFile(ctx, name)
+                    if (hot != null) WebResourceResponse(mimeOf(name), "utf-8", FileInputStream(hot))
+                    else try { WebResourceResponse(mimeOf(name), "utf-8", ctx.assets.open("ui/$name")) } catch (_: Exception) { notFound() }
+                }
             }
             path.startsWith("/files/") -> serveFile(path.removePrefix("/files/"), request.requestHeaders["Range"] ?: request.requestHeaders["range"])
             else -> notFound()
@@ -91,7 +99,7 @@ class AssetServer(private val ctx: Context, private val cache: AssetCache) : Web
     private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
 
     companion object {
-        fun mimeOf(name: String) = when (name.substringAfterLast('.')) { "html" -> "text/html"; "css" -> "text/css"; "js" -> "text/javascript"; "svg" -> "image/svg+xml"; "png" -> "image/png"; else -> "application/octet-stream" }
+        fun mimeOf(name: String) = when (name.substringAfterLast('.')) { "html" -> "text/html"; "css" -> "text/css"; "js" -> "text/javascript"; "svg" -> "image/svg+xml"; "png" -> "image/png"; "json" -> "application/json"; "woff2" -> "font/woff2"; else -> "application/octet-stream" }
         fun sniff(f: File): String {
             val b = ByteArray(16); val n = f.inputStream().use { it.read(b) }
             fun at(i: Int, vararg v: Int) = n >= i + v.size && v.indices.all { b[i + it].toInt() and 0xFF == v[it] }
@@ -112,6 +120,12 @@ interface HostUi {
     fun setAmbientScreen(active: Boolean, brightness: Float)
     fun setOverlayOpen(open: Boolean)
     fun applyKeepOn()
+    /** v1.6.0: fingerprint/face/device-credential prompt for a locked button. */
+    fun requestBiometric(title: String, subtitle: String, onResult: (JsonObject) -> Unit)
+    /** v1.6.0: pick a deck backup file and hand back its text (SAF, read-only). */
+    fun requestDocument(onResult: (JsonObject) -> Unit)
+    /** v1.6.0: ask for the microphone only when the sound-reactive theme is switched on. */
+    fun requestMicPermission(onResult: (Boolean) -> Unit)
 }
 
 /**
@@ -147,7 +161,7 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
     private fun catalogJson() = buildJsonObject { client.telemetry.catalog.value.forEach { (k, m) -> put(k, jsonOf("name" to m.name, "unit" to m.unit, "group" to m.group, "status" to m.status, "kind" to m.kind)) } }
     private fun runsJson() = buildJsonObject { client.tileRuns.value.forEach { (k, r) -> put(k, jsonOf("state" to r.state.name, "message" to r.message, "code" to r.code, "progress" to r.progress)) } }
     private fun deviceJson() = jsonOf("battery" to DeviceStatus.battery.value, "charging" to DeviceStatus.charging.value, "thermal" to DeviceStatus.thermal.value)
-    private fun prefsJson() = with(app.prefs) { jsonOf("keepOn" to keepScreenOn, "loopPages" to (loopPages ?: JsonNull), "reduceMotion" to reduceMotion, "showRtt" to showRtt, "ambientSec" to ambientOverrideSec, "pinned" to pinned, "lastPage" to lastPage, "haptics" to haptics, "hapticStrength" to hapticStrength, "gfx" to gfx) }
+    private fun prefsJson() = with(app.prefs) { jsonOf("keepOn" to keepScreenOn, "loopPages" to (loopPages ?: JsonNull), "reduceMotion" to reduceMotion, "showRtt" to showRtt, "ambientSec" to ambientOverrideSec, "pinned" to pinned, "lastPage" to lastPage, "haptics" to haptics, "hapticStrength" to hapticStrength, "gfx" to gfx, "perf" to perf, "mic" to mic) }
     private fun valueJson(v: TelemetryStore.Value) = jsonOf("v" to v.v, "s" to v.status.takeIf { it != "OK" }, "ts" to v.ts, "t" to v.text)
 
     /** Start pushing state to the page. */
@@ -194,7 +208,8 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         return when (method) {
             "ready" -> jsonOf("link" to linkJson(), "profile" to profileJson(client.profile.value), "catalog" to catalogJson(), "appState" to client.appState.value,
                 "media" to client.mediaState.value, "device" to deviceJson(), "prefs" to prefsJson(), "formFactor" to BuildConfig.FORM_FACTOR,
-                "version" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE).toString()
+                "version" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE,
+                "bundle" to DeckJson.parseToJsonElement(BundleManager.state(app).toString()), "minNativeVersion" to BundleManager.minNativeVersion(app)).toString()
             "scanQr" -> { val id = "p" + seq.incrementAndGet(); web.post { host.requestQrScan { resolve(id, it) } }; jsonOf("pending" to id).toString() }
             "pair" -> async {
                 val qr = QrPayload.parse(s(0) ?: "") ?: return@async jsonOf("ok" to false, "message" to Ui.t("TRAY Control Deck QR 코드가 아닙니다"))
@@ -224,11 +239,11 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
             "diagnostics" -> async { Diagnostics.run(app) }
             // ── in-app update (native because the WebView cannot reach the network) ──
             "updateCheck" -> async {
-                val http = client.httpClient() ?: return@async jsonOf("ok" to false, "error" to "offline")
+                val http = client.publicHttpClient()
                 withContext(Dispatchers.IO) { com.tray.controldeck.net.UpdateChecker.check(http, s(0) ?: com.tray.controldeck.net.UpdateChecker.MANIFEST_URL) }
             }
             "updateDownload" -> async {
-                val http = client.httpClient() ?: return@async jsonOf("ok" to false, "error" to "offline")
+                val http = client.publicHttpClient()
                 val url = s(0) ?: return@async jsonOf("ok" to false, "error" to "url required")
                 val sha = s(1) ?: return@async jsonOf("ok" to false, "error" to "sha256 required")
                 val name = s(2) ?: "TRAY_Control_Deck.apk"
@@ -260,8 +275,83 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
             "setPref" -> { setPref(s(0) ?: "", a.getOrNull(1)); "{}" }
             "haptic" -> {
                 val kind = s(0) ?: "tap"
-                web.post { Haptics.play(app, web, kind) }
+                val intensity = d(1) ?: -1.0
+                web.post { Haptics.play(app, web, kind, intensity) }
                 "{}"
+            }
+            // ── v1.6.0: OTA full-source bundle (UI·테마·언어팩·프리셋·동작 카탈로그) ──
+            "bundleState" -> BundleManager.state(app).toString()
+            "bundleCheck" -> async {
+                val o = BundleManager.check(client.publicHttpClient(), activeVersion = BundleManager.activeVersion(app))
+                DeckJson.parseToJsonElement(o.toString())
+            }
+            "bundleApply" -> async {
+                val offer = BundleManager.check(client.publicHttpClient(), activeVersion = BundleManager.activeVersion(app))
+                if (!offer.optBoolean("available")) return@async DeckJson.parseToJsonElement(JSONObject().put("ok", false).put("error", offer.optString("error", "no bundle offered")).put("offer", offer).toString())
+                var last = -1
+                val r = BundleManager.apply(app, client.publicHttpClient(), offer) { pct ->
+                    if (pct != last) { last = pct; emit("bundleProgress", jsonOf("percent" to pct, "version" to offer.optString("version"))) }
+                }
+                DeckJson.parseToJsonElement(r.toString())
+            }
+            "bundleRollback" -> {
+                val ok = BundleManager.rollback(app, "user")
+                DeckJson.parseToJsonElement(JSONObject().put("ok", ok).put("state", BundleManager.state(app)).toString())
+            }
+            "bundleHealthy" -> {
+                val ok = BundleManager.markHealthy(app, s(0))
+                jsonOf("ok" to ok, "version" to (BundleManager.activeVersion(app) ?: ""))
+            }
+            // ── v1.6.0: the PIN/biometric gate in front of a dangerous button ──
+            "bioStatus" -> BiometricGate.status(app).toString()
+            "bioPrompt" -> {
+                val id = "p" + seq.incrementAndGet()
+                web.post { host.requestBiometric(s(1) ?: "", s(2) ?: "") { resolve(id, it) } }
+                jsonOf("pending" to id).toString()
+            }
+            // ── v1.6.0: in-app deck editor, backup / restore, presets ──
+            "profileEdit" -> async {
+                val profJson = a.getOrNull(0) as? JsonObject ?: return@async jsonOf("ok" to false, "error" to "profile required")
+                val base = d(1)?.toLong() ?: -1L
+                val note = s(2) ?: ""
+                suspendCancellableCoroutine { cont ->
+                    client.editProfile(profJson, base, note) { r -> if (cont.isActive) cont.resume(r) }
+                }
+            }
+            "deckRestore" -> async {
+                val profJson = a.getOrNull(0) as? JsonObject ?: return@async jsonOf("ok" to false, "error" to "profile required")
+                suspendCancellableCoroutine { cont ->
+                    client.restoreDeck(profJson, s(1) ?: "imported") { r -> if (cont.isActive) cont.resume(r) }
+                }
+            }
+            "presetsList" -> async { PresetClient.list(app, client.publicHttpClient(), b(0)) }
+            "presetImport" -> async {
+                val id = s(0) ?: return@async jsonOf("ok" to false, "error" to "id required")
+                val preset = PresetClient.find(app, id) ?: return@async jsonOf("ok" to false, "error" to "preset not found")
+                val body = DeckJson.parseToJsonElement(preset.toString()) as? JsonObject ?: return@async jsonOf("ok" to false, "error" to "preset is invalid")
+                suspendCancellableCoroutine { cont ->
+                    client.importPreset(id, body) { r -> if (cont.isActive) cont.resume(r) }
+                }
+            }
+            "backupSave" -> {
+                val text = s(0) ?: return """{"ok":false,"error":"text required"}"""
+                if (text.length > 24 * 1024 * 1024) return """{"ok":false,"error":"backup is too large"}"""
+                backupSave(text, s(1) ?: "tray-deck-backup.json")
+            }
+            "fxMic" -> {
+                val r = MicFx.set(app, scope, b(0)) { frame -> emit("fxAudio", frame) }
+                r.toString()
+            }
+            "micStatus" -> MicFx.status(app).toString()
+            "micPermission" -> {
+                val id = "p" + seq.incrementAndGet()
+                web.post { host.requestMicPermission { ok -> resolve(id, jsonOf("ok" to ok)) } }
+                jsonOf("pending" to id).toString()
+            }
+            "backupOpen" -> {
+                val id = "p" + seq.incrementAndGet()
+                web.post { host.requestDocument { resolve(id, it) } }
+                jsonOf("pending" to id).toString()
             }
             "setScreen" -> { val active = b(0); val br = d(1)?.toFloat() ?: -1f; web.post { host.setAmbientScreen(active, br) }; "{}" }
             "setBackState" -> { val open = b(0); web.post { host.setOverlayOpen(open) }; "{}" }
@@ -269,8 +359,30 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         }
     }
 
-    private fun setPref(key: String, v: JsonElement?) {
-        val p = v as? JsonPrimitive
+    /**
+     * Saves a deck backup the page produced. The file lives in the app's own folder and is also handed to the share
+     * sheet so the user can put it in Drive / Files — the app itself never uploads anything.
+     */
+    private fun backupSave(text: String, name: String): String {
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "tray-deck-backup.json" }
+        return try {
+            val dir = java.io.File(app.getExternalFilesDir(null), "backups").apply { mkdirs() }
+            val f = java.io.File(dir, safe)
+            f.writeText(text)
+            val uri = androidx.core.content.FileProvider.getUriForFile(app, "${BuildConfig.APPLICATION_ID}.fileprovider", f)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(android.content.Intent.createChooser(send, Ui.t("조작대 백업 저장")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            jsonOf("ok" to true, "path" to f.absolutePath, "bytes" to text.length, "name" to safe).toString()
+        } catch (e: Exception) {
+            jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)).toString()
+        }
+    }
+
+    private fun setPref(key: String, v: JsonElement?) {        val p = v as? JsonPrimitive
         with(app.prefs) {
             when (key) {
                 "keepOn" -> { keepScreenOn = p?.contentOrNull ?: "charging"; web.post { host.applyKeepOn() } }
@@ -283,6 +395,8 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
                 "haptics" -> haptics = p?.booleanOrNull ?: true
                 "hapticStrength" -> hapticStrength = p?.doubleOrNull?.toFloat() ?: 0.8f
                 "gfx" -> gfx = p?.contentOrNull?.takeIf { it in setOf("auto", "max", "balanced", "saver") } ?: "auto"
+                "perf" -> perf = p?.contentOrNull?.takeIf { it in setOf("auto", "quality", "eco") } ?: "auto"
+                "mic" -> { mic = p?.booleanOrNull ?: false; if (!mic) MicFx.stop() }
             }
         }
     }

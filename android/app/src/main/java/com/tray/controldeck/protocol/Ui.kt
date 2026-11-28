@@ -78,6 +78,7 @@ object Ui {
         "재연결 중" to mapOf("ko" to "재연결 중", "en" to "Reconnecting", "ja" to "再接続中", "zh-CN" to "正在重新连接"),
         "저장된 인증 정보를 읽을 수 없습니다 (Keystore)" to mapOf("ko" to "저장된 인증 정보를 읽을 수 없습니다 (Keystore)", "en" to "Could not read the stored credentials (Keystore)", "ja" to "保存された認証情報を読み取れません（Keystore）", "zh-CN" to "无法读取已保存的凭据（Keystore）"),
         "전송된 파일이 손상되었습니다." to mapOf("ko" to "전송된 파일이 손상되었습니다.", "en" to "The transferred file is damaged.", "ja" to "転送されたファイルが破損しています。", "zh-CN" to "传输的文件已损坏。"),
+        "조작대 백업 저장" to mapOf("ko" to "조작대 백업 저장", "en" to "Save deck backup", "ja" to "デッキのバックアップを保存", "zh-CN" to "保存面板备份"),
         "측정 없음" to mapOf("ko" to "측정 없음", "en" to "No measurements", "ja" to "測定なし", "zh-CN" to "无测量数据"),
         "태블릿" to mapOf("ko" to "태블릿", "en" to "tablet", "ja" to "タブレット", "zh-CN" to "平板"),
         "태블릿 저장 공간이 부족합니다." to mapOf("ko" to "태블릿 저장 공간이 부족합니다.", "en" to "The tablet is low on storage.", "ja" to "タブレットの空き容量が不足しています。", "zh-CN" to "平板存储空间不足。"),

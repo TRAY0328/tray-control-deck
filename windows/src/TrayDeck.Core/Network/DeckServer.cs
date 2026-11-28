@@ -20,6 +20,8 @@ namespace TrayDeck.Core.Network;
 
 public interface IDeckEngine
 {
+    /// <summary>v1.5.0: a verified update file the PC downloaded, served to the tablet over the LAN.</summary>
+    System.Text.Json.Nodes.JsonObject? ServedUpdateFile(string fileName);
     HostIdentity Identity { get; }
     string HostName { get; }
     PairingService Pairing { get; }
@@ -32,7 +34,6 @@ public interface IDeckEngine
     string AssetPath(string hash);
     string AssetMime(string hash);
     byte[]? MediaThumb(string hash);
-    JsonObject? ServedUpdateFile(string fileName);
     JsonObject? WolInfo();
     bool RemotePaused { get; }
     void OnSessionOnline(ClientSession s);

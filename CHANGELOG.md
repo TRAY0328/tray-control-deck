@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## 1.6.0 — 2026-11-28
+APK 없이 화면·테마·언어·프리셋을 갱신하는 **OTA 풀 소스 번들**(자동 롤백 포함) · 기기 안 버튼 편집 · 멀티 제스처 ·
+슬라이더/다이얼 · PC 계기판 · PIN·지문 잠금 · 덱 백업/복원 · 프리셋 스토어 · 60fps 최적화 · 소리 반응형 테마·햅틱.
+
+- **OTA 번들**: `BundleManager`(양쪽) — 매니페스트 파싱 · 버전 비교 · SHA-256 스트리밍 검증 · 안전 경로 검사 ·
+  `bundles/{version}` 스테이징 추출 · 포인터 원자 스왑 · health 2회 미보고 시 자동 롤백 · 3개만 남기는 정리.
+  `bundle.status|check|apply|rollback|healthy` IPC, Android `BundleManager.kt` + `bundleCheck/Apply/State/Healthy`.
+  서버 `GET /api/version`의 `bundle`(또는 `bundles[]`, 플랫폼 선택) 블록. `minNativeVersion`이 더 높으면 앱 설치 안내만.
+- **번들 패키징**: `scripts/build-web-bundle.py` — `deck/`(생성된 `fx/` 포함) · `studio/` · `themes/` · `i18n/` ·
+  `presets/` · `catalog/actions.json`(Catalogs.cs에서 유도) · `catalog/tiles.json` → 결정적 ZIP + `bundle.json`.
+  `--check`로 저장소와 일치 검증, `--stage-ui`로 렌더 검증용 트리 생성.
+- **데크(플레이어) UI**: 설정에 업데이트 센터·편집 시작·프리셋 보기·덱 백업/복원·60fps·마이크 반응 행,
+  OTA 모달(단계 애니메이션·진행률·해시 검증·패치노트 카드), 인앱 에디터(`enterEdit/editTile/addTile/addDashboardTile`),
+  슬라이더·다이얼(관성·틱), 계기판 타일(스파크라인·게이지·카운트업), 프리셋 카드, PIN 패드, 스와이프 트레일.
+  모든 신규 애니메이션은 `transform`/`opacity`/`clip-path`만 사용하고, 저부하 모드는 blur·파티클만 제거.
+- **제스처**: `GestureKeys`(C#) / `gestures()`(JS) — tap·longPress·doubleTap·swipe 4방향, 28px·700ms, 방향별 바인딩·폴백.
+- **잠금**: `PinLock`(PBKDF2-SHA256 `pbkdf2-sha256$iter$salt$hash`) + `PinThrottle`(5회/60초) + Android `BiometricGate`.
+  엔진은 잠긴 타일 invoke에 `confirmed=true` 요구. 잠긴 타일에는 자물쇠 배지 표시.
+- **백업**: `DeckBackup` — JSON / `.traydeck`(ZIP+체크섬) 쓰기·읽기·검사·복원 준비(새 프로필 ID, 없는 자산 제거).
+- **프리셋**: `PresetStore` + `presets/catalog.json`(+ game-night·stream-deck·code-mode) — `script.run` 제거,
+  고위험 확인 강제, ID 재발급, 유효성 보고. `preset.import` IPC / `presetImport` 브리지. APK assets에도 사본.
+- **계기판**: `Dashboard`/`DashboardRow` — null≠0, 별칭 해석(`cpu`→`cpu.usage.total` …), 60초 시계열 그대로 전달.
+- **Studio**: 업데이트 화면에 OTA 번들 카드(상태·확인·적용·롤백·패치노트), 타일 편집에 스와이프 4방향·햅틱·잠금 필드.
+  `core.js`의 색상 입력이 번역 함수 `t`를 가려 색상이 있는 타일에서 예외를 던지던 v1.5.0 결함 수정.
+- **패치노트 오버레이**: `shared/ui/patch-notes.js`가 버전에 따라 카드 세트를 고르도록 일반화(`patchnotes.v1_6_0.*`).
+- **버전**: `1.6.0` (Android `versionCode 7` — v1.5.0이 이미 6을 사용해 업그레이드 설치를 위해 7로 올림).
+- **CI**: `release-build.yml`에 `webbundle`(번들 ZIP 생성·`--check`·아티팩트·체크섬 포함)과
+  `ui-check`(헤드리스 Chromium 전 화면·상호작용) 잡 추가.
+- **검증**: i18n PASS(4개 언어), Core·테스트 Roslyn 컴파일 0 errors, 단위 테스트 150/150,
+  헤드리스 UI 15화면 JS 에러 0, 번들 78파일 SHA-256 `81d89719…53968`.
+  APK/Setup 실빌드는 이 환경에서 미실행(JDK·SDK·NSIS 없음) — CI에서 빌드.
+- **같이 고친 v1.5.0 결함**: `ObsBridge`의 `ReceiveAsync` 인자 순서, `IDeckEngine.ServedUpdateFile` 누락,
+  `EngineIpc`의 로컬 함수 오버로드(컴파일 불가)와 빠진 using 2개, `ActionTypeInfo`의 `NameEn/CategoryEn` 누락,
+  `ThemeHub.Normalize`가 허브 페이로드 노드를 다시 부모에 붙이던 문제, `L10n.SetLanguage`가 4개 언어 카탈로그(`Loc`)를
+  함께 바꾸지 않던 문제.
+
 ## 1.5.0 — 2026-11-28
 앱 안 원클릭 업데이트(교차 기기 APK 전달 포함) · 업데이트 후 애니메이션 패치노트 · OBS/Discord/SMTC 실시간 연동 ·
 범용 프로토콜 액션(`net.http`·`net.ws`·`net.osc`·`net.udp`·`smarthome.ha`) · 소리 반응형 테마 · 햅틱 · Linux/macOS 호스트와

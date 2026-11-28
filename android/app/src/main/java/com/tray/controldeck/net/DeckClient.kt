@@ -423,6 +423,10 @@ class DeckClient(
             "media.spectrum" -> spectrum.value = if (b.bool("silent") == true) null else (b["bands"] as? JsonArray)?.map { it.jsonPrimitive.content.toFloat() }?.toFloatArray()
             // v1.5.0: the PC downloaded a newer APK for this device and offers it over the LAN
             "update.offer" -> pcUpdate.value = b
+            // v1.6.0: the answer to a deck edit committed from this device
+            "profile.edit.result" -> b.str("requestId")?.let { rid -> editWaiters.remove(rid)?.invoke(b) }
+            "deck.restore.result" -> b.str("requestId")?.let { rid -> editWaiters.remove(rid)?.invoke(b) }
+            "preset.import.result" -> b.str("requestId")?.let { rid -> editWaiters.remove(rid)?.invoke(b) }
             "automation.state" -> automation.value = b
             "ambient.state" -> if (b.str("mode") == "enter") _events.tryEmit(DeckEvent.AmbientEnter)
             "alert" -> _events.tryEmit(DeckEvent.Alert(b.str("message") ?: "", b.str("level") ?: "info", b.str("state")))
@@ -534,6 +538,51 @@ class DeckClient(
     }
 
     fun cancelRequest(tileId: String) { pendingRequests.entries.firstOrNull { it.value == tileId }?.let { sendRaw("action.cancel", jsonOf("requestId" to it.key)) } }
+
+    // ── v1.6.0 deck editor: commit the whole profile, the PC validates and makes a new revision ──
+    private val editWaiters = java.util.concurrent.ConcurrentHashMap<String, (JsonObject) -> Unit>()
+
+    /** Sends the edited deck to the PC. Never queued: with no session the callback says so immediately. */
+    fun editProfile(profile: JsonObject, baseRevision: Long, note: String, onResult: (JsonObject) -> Unit): Boolean {
+        if (!_state.value.canControl || ws == null) { onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        val rid = UUID.randomUUID().toString()
+        editWaiters[rid] = onResult
+        val ok = sendRaw("profile.edit", jsonOf("requestId" to rid, "profile" to profile, "baseRevision" to baseRevision, "note" to note))
+        if (!ok) { editWaiters.remove(rid); onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        scope.launch { delay(15_000); editWaiters.remove(rid)?.invoke(jsonOf("ok" to false, "error" to "timeout")) }
+        return true
+    }
+
+    /** Restores a deck backup as a new profile on the PC (the current deck is left untouched). */
+    fun restoreDeck(profile: JsonObject, name: String, onResult: (JsonObject) -> Unit): Boolean {
+        if (!_state.value.canControl || ws == null) { onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        val rid = UUID.randomUUID().toString()
+        editWaiters[rid] = onResult
+        val ok = sendRaw("deck.restore", jsonOf("requestId" to rid, "profile" to profile, "name" to name))
+        if (!ok) { editWaiters.remove(rid); onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        scope.launch { delay(20_000); editWaiters.remove(rid)?.invoke(jsonOf("ok" to false, "error" to "timeout")) }
+        return true
+    }
+
+    /** Asks the PC to import a community preset (it sanitises the deck before it becomes a profile). */
+    fun importPreset(id: String, preset: JsonObject, onResult: (JsonObject) -> Unit): Boolean {
+        if (!_state.value.canControl || ws == null) { onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        val rid = UUID.randomUUID().toString()
+        editWaiters[rid] = onResult
+        val ok = sendRaw("preset.import", jsonOf("requestId" to rid, "id" to id, "preset" to preset))
+        if (!ok) { editWaiters.remove(rid); onResult(jsonOf("ok" to false, "error" to "offline")); return false }
+        scope.launch { delay(20_000); editWaiters.remove(rid)?.invoke(jsonOf("ok" to false, "error" to "timeout")) }
+        return true
+    }
+
+    /** Plain HTTPS for the public version / preset catalogue (the pinned client only talks to the paired PC). */
+    private val publicHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+    fun publicHttpClient(): OkHttpClient = publicHttp
 
     /** Continuous control (slider/dial/joystick/touchpad). Monotonic per-tile seq lets the PC drop late input. */
     fun control(tileId: String, phase: String, vararg values: Pair<String, Any?>): Boolean {

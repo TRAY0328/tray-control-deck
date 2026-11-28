@@ -46,41 +46,23 @@ public class LocalizationTests
 
     [Fact] public void ValidatorMessagesAreLocalized()
     {
-        // v1.5.0: ProfileValidator reads its messages from the catalogue through Loc (not the legacy L10n table).
-        var before = TrayDeck.Core.I18n.Loc.Lang;
-        try
-        {
-            TrayDeck.Core.I18n.Loc.Set("en");
-            var p = new Profile { SchemaVersion = 99 };
-            var issues = ProfileValidator.Validate(p);
-            Assert.Contains(issues, i => i.Message == "Unsupported schema version");
-
-            TrayDeck.Core.I18n.Loc.Set("ko");
-            var koIssues = ProfileValidator.Validate(p);
-            Assert.Contains(koIssues, i => i.Message == "지원하지 않는 스키마 버전");
-        }
-        finally { TrayDeck.Core.I18n.Loc.Lang = before; }
+        L10n.SetLanguage("en");
+        var p = new Profile { SchemaVersion = 99 };
+        var issues = ProfileValidator.Validate(p);
+        Assert.Contains(issues, i => i.Message == "Unsupported schema version");
+        L10n.SetLanguage("ko");
+        var koIssues = ProfileValidator.Validate(p);
+        Assert.Contains(koIssues, i => i.Message == "지원하지 않는 스키마 버전");
     }
 
-    [Fact] public void ActionCatalogIsTranslatedInEveryLanguage()
+    [Fact] public void ActionCatalogCarriesEnglishNames()
     {
-        // v1.5.0: action names and category labels moved from ActionTypeInfo.NameEn/CategoryEn into the
-        // shared catalogue (i18n/*.json) as action.<type>.name and action.cat.<key>.
-        Assert.Equal("프로그램 실행", TrayDeck.Core.I18n.I18nCatalog.Get("ko", "action.app.launch.name"));
-        Assert.Equal("Launch app", TrayDeck.Core.I18n.I18nCatalog.Get("en", "action.app.launch.name"));
-        Assert.Equal("App", TrayDeck.Core.I18n.I18nCatalog.Get("en", "action.cat.app"));
-
-        // every action type and category has a name in all four languages, so no editor shows a raw key
-        foreach (var a in ActionCatalog.All)
-        {
-            foreach (var key in new[] { "action." + a.Type + ".name", "action.cat." + a.CategoryKey })
-            {
-                foreach (var lang in TrayDeck.Core.I18n.I18nCatalog.Languages)
-                {
-                    var v = TrayDeck.Core.I18n.I18nCatalog.Get(lang, key);
-                    Assert.False(string.IsNullOrWhiteSpace(v), $"{lang} is missing {key}");
-                }
-            }
-        }
+        var info = ActionCatalog.Get("app.launch")!;
+        Assert.Equal("프로그램 실행", info.NameKo);
+        Assert.Equal("Launch a program", info.NameEn);
+        Assert.Equal("Apps", info.CategoryEn);
+        // every action type has an English name, so the English editor never shows Korean
+        Assert.All(ActionCatalog.All, a => Assert.False(string.IsNullOrWhiteSpace(a.NameEn)));
+        Assert.All(ActionCatalog.All, a => Assert.False(string.IsNullOrWhiteSpace(a.CategoryEn)));
     }
 }

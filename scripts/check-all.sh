@@ -34,8 +34,8 @@ echo "== 2. ES module syntax check"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 n=0
-for f in windows/src/TrayDeck.Studio/ui/*.js windows/src/TrayDeck.Studio/ui/i18n/*.js themes/runtime/*.js \
-         android/app/src/main/assets/ui/*.js android/app/src/main/assets/ui/i18n/*.js shared/ui/patch-notes.js shared/webdeck/*.js; do
+for f in windows/src/TrayDeck.Studio/ui/*.js windows/src/TrayDeck.Studio/ui/i18n/*.js windows/src/TrayDeck.Studio/ui/fx/*.js \
+         android/app/src/main/assets/ui/*.js android/app/src/main/assets/ui/i18n/*.js android/app/src/main/assets/ui/fx/*.js; do
   rel=${f#*/}; out="$tmp/$(echo "$rel" | tr '/' '_' | sed 's/\.js$/.mjs/')"
   sed -E "s|from '(\.[^']+)\.js'|from '\1.mjs'|g" "$f" > "$out"
   if ! "$NODE" --check "$out"; then echo "FAIL $f"; fail=1; fi

@@ -176,7 +176,7 @@ public sealed class ThemeHub
         var items = new JsonArray();
         if (list?["payload"] is { } payload)
             foreach (var raw in Items(payload))
-                if (Normalize(raw, baseUrl) is { } e) items.Add(e);
+                if (Normalize(raw, baseUrl) is { } e) items.Add(e.DeepClone()); // JsonNode cannot sit in two parents
 
         var total = items.Count;
         var shown = new JsonArray();
@@ -290,7 +290,7 @@ public sealed class ThemeHub
             ["jsonUrl"] = Url(o["jsonUrl"] ?? o["themeUrl"] ?? o["definitionUrl"]),
             ["previewUrl"] = Url(o["previewUrl"] ?? o["preview"] ?? o["image"]),
             ["sha256"] = S("sha256") is { Length: > 0 } sh ? sh : S("hash") is { Length: > 0 } h2 ? h2 : null,
-            ["theme"] = theme?.DeepClone(),
+           ["theme"] = theme?.DeepClone(), // the hub payload keeps its own copy
         };
 
         string? Url(JsonNode? n)

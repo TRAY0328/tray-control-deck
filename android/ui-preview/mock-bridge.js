@@ -23,6 +23,24 @@
     { tileId: 'w-sw', kind: 'timer', row: 2, col: 0, rowSpan: 1, colSpan: 1, label: tr('스톱워치', 'Stopwatch'), style: {}, bindings: {}, widget: { timerMode: 'stopwatch' } },
     { tileId: 'w-cd', kind: 'timer', row: 2, col: 3, rowSpan: 1, colSpan: 2, label: tr('라면', 'Noodles'), style: {}, bindings: {}, widget: { timerMode: 'countdown', durationSec: 180 } },
   ] });
+  // v1.6.0 preview page: a live dashboard tile and a PIN-locked shutdown button (hash of "1234", same format as the app).
+  if (profile && !profile.pages.some(p => p.pageId === 'gauges')) profile.pages.push({ pageId: 'gauges', name: 'GAUGES', order: 7, themeId: 'aurora', grid: { columns: 5, rows: 3 }, tiles: [
+    { tileId: 'g-dash', kind: 'dashboard', row: 0, col: 0, rowSpan: 2, colSpan: 3, label: tr('PC 계기판', 'PC dashboard'), iconRef: 'activity', style: {}, bindings: {}, dashboard: { windowSec: 60, countUp: true, items: [
+      { sensorId: 'cpu.usage.total', label: 'CPU', unit: '%', style: 'line', min: 0, max: 100 },
+      { sensorId: 'gpu.nv.0.load', label: 'GPU', unit: '%', style: 'line', min: 0, max: 100 },
+      { sensorId: 'gpu.nv.0.temp', label: 'GPU TEMP', unit: '°C', style: 'gauge' },
+      { sensorId: 'mem.load', label: 'RAM', unit: '%', style: 'bar', min: 0, max: 100 },
+      { sensorId: 'net.total.rx', label: 'NET', unit: 'B/s', style: 'line' },
+      { sensorId: 'game.fps', label: 'FPS', unit: '', style: 'line' } ] } },
+    { tileId: 'g-lock', kind: 'action', row: 0, col: 3, rowSpan: 2, colSpan: 2, label: tr('종료 (잠금)', 'Shut down (locked)'), iconRef: 'power', style: { accent: '#ff5a64' }, bindings: { tap: { actionId: 'pc-shutdown' } }, haptic: { pattern: 'warning', intensity: 1 } },
+    { tileId: 'g-slider', kind: 'slider', row: 2, col: 0, rowSpan: 1, colSpan: 2, label: tr('볼륨', 'Volume'), iconRef: 'volume', style: {}, bindings: {}, control: { target: 'audio.master', min: 0, max: 100, step: 1 } },
+    { tileId: 'g-dial', kind: 'dial', row: 2, col: 2, rowSpan: 1, colSpan: 1, label: tr('OBS 페이더', 'OBS fader'), style: {}, bindings: {}, control: { target: 'audio.app', targetArg: 'obs64', min: 0, max: 100, step: 1 } },
+    { tileId: 'g-edit', kind: 'action', row: 2, col: 3, rowSpan: 1, colSpan: 2, label: tr('편집 모드', 'Edit mode'), iconRef: 'settings', style: {}, bindings: { tap: { actionId: 'pc-lock' }, swipeLeft: { actionId: 'pc-restart' } }, haptic: { pattern: 'double', intensity: 0.7 } },
+  ] });
+  if (profile) {
+    const lockTile = profile.pages.flatMap(p => p.tiles).find(t => t.tileId === 'g-lock');
+    if (lockTile) lockTile.lock = { mode: 'pin', pinHash: 'pbkdf2-sha256$120000$o8o3iRCAzYBj4GDesJmppQ==$uO5qs3cX6e02zCxY73GBU/kFhj1hjlS3Sa3pDIRjW4E=', lockoutSec: 60, hint: tr('방송 중에는 잠겨 있습니다', 'Locked while streaming') };
+  }
   const now = () => Date.now();
   const ids = ['cpu.usage.total','gpu.nv.0.load','gpu.nv.0.temp','mem.load','mem.used','gpu.nv.0.memUsed','gpu.nv.0.memTotal','gpu.nv.0.power','net.total.rx','net.total.tx','disk.total.read','disk.total.write','game.fps','game.low1','game.frametime','sys.uptime','cpu.temp.package','proc.top'];
   const units = {'cpu.usage.total':'%','gpu.nv.0.load':'%','gpu.nv.0.temp':'°C','mem.load':'%','mem.used':'B','gpu.nv.0.memUsed':'B','gpu.nv.0.memTotal':'B','gpu.nv.0.power':'W','net.total.rx':'B/s','net.total.tx':'B/s','disk.total.read':'B/s','disk.total.write':'B/s','game.fps':'','game.low1':'','game.frametime':'ms','sys.uptime':'s','cpu.temp.package':'°C','proc.top':''};
@@ -32,6 +50,8 @@
   window.TrayNative = {
     call(method, argsJson) {
       const args = JSON.parse(argsJson || '[]');
+      // call recorder for the render check (e.g. "did the slider really send control calls?")
+      (window.__calls ||= []).push([method, ...args]);
       if (method === 'ready') return JSON.stringify({
         link: scenario === 'pair' ? { state: 'UNPAIRED', ko: '', canControl: false, paired: false, host: null } : { state: scenario === 'offline' ? 'OFFLINE' : 'ONLINE', ko: '', canControl: scenario !== 'offline', paired: true, host: 'TRAY-PC', error: scenario === 'offline' ? { message: tr('PC에 연결할 수 없습니다.', 'Cannot reach the PC.') } : null },
         profile: scenario === 'pair' ? null : profile, catalog, appState: { audio: { volume: 42, muted: false }, mic: { muted: true } },
@@ -45,6 +65,36 @@
         return '{}';
       }
       if (method === 'info') return JSON.stringify({ hostName: 'TRAY-PC', addresses: '192.168.0.10 : 43728', fingerprint: 'WERC8GMRZGE196QVYK49JVXS4G', wol: 'D8:BB:C1:12:34:56', app: '1.1.0 (2)', device: 'Preview', display: '', cache: '' });
+      // ── v1.6.0 preview-only mocks (same shapes the native bridge returns) ──
+      if (method === 'bundleCheck') return JSON.stringify({ ok: true, native: '1.6.0', version: '1.6.0', minNativeVersion: '1.6.0',
+        available: true, requiresNativeUpdate: false, fileName: 'tray-deck-web-bundle-1.6.0.zip', size: 649120,
+        sha256: '9fca940e291578594fbe62fe882eeec9e866b11590fff5da67bfe510782146ab', fileCount: 78,
+        downloadUrl: 'https://example.invalid/b.zip', state: { nativeVersion: '1.6.0', activeVersion: '1.5.0', healthy: true } });
+      if (method === 'bundleApply') {
+        const id = 'ba' + now();
+        const steps = [12, 34, 58, 76, 91, 100];
+        steps.forEach((pct, i) => setTimeout(() => window.deck.emit('bundleProgress', { percent: pct, version: '1.6.0' }), 120 + i * 180));
+        setTimeout(() => window.deck.resolve(id, { ok: true, version: '1.6.0', files: 78, bytes: 649120,
+          sha256: '9fca940e291578594fbe62fe882eeec9e866b11590fff5da67bfe510782146ab', activated: true,
+          state: { nativeVersion: '1.6.0', activeVersion: '1.6.0', healthy: true, installed: [{ version: '1.5.0' }, { version: '1.6.0', active: true }] } }), 1500);
+        return JSON.stringify({ pending: id });
+      }
+      if (method === 'bundleState') return JSON.stringify({ nativeVersion: '1.6.0', activeVersion: '1.5.0', healthy: true });
+      if (method === 'bundleHealthy') return JSON.stringify({ ok: true });
+      if (method === 'bioStatus') return JSON.stringify({ available: true, deviceSecure: true, biometrics: true });
+      if (method === 'bioPrompt') { const id = 'bio' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, method: 'biometric' }), 350); return JSON.stringify({ pending: id }); }
+      if (method === 'presetsList') { const id = 'pl' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, cached: true, presets: [
+        { id: 'game-night', name: 'GAME NIGHT', names: { ko: '게임 나이트' }, author: 'TRAY', description: 'FPS, CPU/GPU dashboard and Discord mute in one page.', tags: ['fps', 'dashboard'], category: 'game', pages: 2, downloads: 0 },
+        { id: 'stream-deck', name: 'STREAM DECK', names: { ko: '방송 덱' }, author: 'TRAY', description: 'OBS scenes, record and mic mute for a stream.', tags: ['obs'], category: 'stream', pages: 1, downloads: 0 },
+        { id: 'code-mode', name: 'CODE MODE', names: { ko: '코드 모드' }, author: 'TRAY', description: 'Terminal, editor, TODO page and live gauges.', tags: ['coding'], category: 'coding', pages: 2, downloads: 0 } ] }), 300); return JSON.stringify({ pending: id }); }
+      if (method === 'presetImport') { const id = 'pi' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, profileId: 'p-preview', name: 'GAME NIGHT', pages: 2, tiles: 13, warnings: ['removed 1 privileged action'], blocked: ['script.run'] }), 350); return JSON.stringify({ pending: id }); }
+      if (method === 'profileEdit') { const id = 'pe' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, revision: 7, issues: [] }), 300); return JSON.stringify({ pending: id }); }
+      if (method === 'deckRestore') { const id = 'dr' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, profileId: 'p-restored', issues: [] }), 350); return JSON.stringify({ pending: id }); }
+      if (method === 'backupSave') return JSON.stringify({ ok: true, name: args[1] || 'tray-deck-backup.json', bytes: 4096, path: '/preview/backup.json' });
+      if (method === 'backupOpen') { const id = 'bk' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, name: 'backup.json', text: JSON.stringify({ kind: 'traydeck.deck', schemaVersion: 1, profile: profile }) }), 200); return JSON.stringify({ pending: id }); }
+      if (method === 'fxMic') return JSON.stringify({ ok: true, on: !!args[0] });
+      if (method === 'micPermission') return JSON.stringify({ ok: true });
+      if (method === 'micStatus') return JSON.stringify({ on: true, permission: true });
       if (method === 'invoke') { const id = args[0]; window.deck.emit('runs', { [id]: { state: 'PENDING' } }); setTimeout(() => window.deck.emit('runs', { [id]: { state: id === 't-mute' ? 'FAILED' : 'SUCCESS', message: tr('이 PC에서 지원하지 않습니다', 'Not supported on this PC') } }), 400); return '{}'; }
       return '{}';
     }

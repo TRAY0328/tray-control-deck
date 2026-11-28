@@ -2,15 +2,20 @@
 
 Windows 11 PC ↔ Android 태블릿 스트림덱 + 실시간 PC 모니터링. 외부 서버·회원가입 없이 같은 LAN에서 TLS로 직접 연결합니다.
 
-**v1.5.0** — 앱 안 원클릭 업데이트(PC가 받은 APK를 태블릿에 전달) · 애니메이션 패치노트 · OBS/Discord/SMTC 연동 ·
-`net.http`·`net.ws`·`net.osc`·`net.udp`·`smarthome.ha` 액션 · 소리 반응형 테마 · 햅틱 · **Linux/macOS 호스트**와
-**아이폰/아이패드 설치형 웹 덱**(`https://<PC>:43728/deck/`) · GitHub Actions 4플랫폼 릴리스 파이프라인.
+**v1.6.0** — 앱을 다시 설치하지 않고 화면·테마·언어·프리셋을 갱신하는 **OTA 풀 소스 번들**(SHA-256 검증, 실패 시 자동 롤백) ·
+기기 안 버튼/매크로 직접 편집 · 탭·롱프레스·더블탭·스와이프 4방향 멀티 액션 · 터치 슬라이더·다이얼(관성) ·
+CPU/GPU/RAM/네트워크/FPS 실시간 계기판 · PIN·지문 잠금 · 덱 백업/복원 · 커뮤니티 프리셋 스토어 ·
+S23 Ultra 60fps 최적화(자동 감지 · 저부하 모드) · 소리 반응형 테마와 버튼별 햅틱.
 자세한 내용은 [릴리스 노트](docs/RELEASE_NOTES_KO.md), 검증 범위는 [KNOWN_LIMITATIONS](docs/KNOWN_LIMITATIONS.md).
 
-| 산출물 | 경로 | 크기 | SHA-256 |
-|---|---|---|---|
-| Windows 설치 프로그램 | `dist/TRAY_Control_Deck_Setup.exe` | 65,617,087 B | `b224e731d7731b96b2d991b180da5c419859997e8e4f4536d678ec5b351aaa45` |
-| Android APK | `dist/TRAY_Control_Deck.apk` | 6,018,423 B | `b2e512f55a49a1c9b8c7637c7f3d0119752ce87152f6779b963285e60743b861` |
+| 산출물 | 경로 | 상태 |
+|---|---|---|
+| Windows 설치 프로그램 | `dist/TRAY_Control_Deck_Setup.exe` | v1.6.0 빌드는 CI(`release-build.yml`)에서 생성 |
+| Android APK | `dist/TRAY_Control_Deck_{Tablet,Tablet_EN,Phone,Phone_EN}.apk` | v1.6.0 빌드는 CI에서 생성 |
+| OTA 웹 번들 | `dist/tray-deck-web-bundle-1.6.0.zip` | 78개 파일 · `81d897191df7096c2c2a22efccf33e7cfc7b058b32f1f428853c2d1bec753968` |
+
+이 작업 환경에는 JDK·Android SDK·NSIS가 없어 APK/Setup을 실제로 빌드하지 않았습니다(정직하게 구분). v1.5.0의 이전 빌드 파일과
+해시는 [릴리스 노트](docs/RELEASE_NOTES_KO.md)와 GitHub Release에 남아 있습니다.
 
 - Windows EXE: **코드 서명 없음** (SmartScreen 경고 가능). APK: 개발자 릴리스 키(RSA-4096) v2 서명, 인증서 SHA-256 `2bc15ad6…ce7abd`.
 - **실기기(Windows PC·태블릿) 검증은 아직 수행되지 않았습니다.** → [`evidence/TEST_REPORT.md`](evidence/TEST_REPORT.md), [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md)
