@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using TrayDeck.Core.Network;
+using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Update;
 
 namespace TrayDeck.Core.Engine;

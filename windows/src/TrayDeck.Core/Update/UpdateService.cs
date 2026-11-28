@@ -47,11 +47,14 @@ public sealed class UpdateService(HttpClient? http = null)
     public const string DefaultManifestUrl = "https://tray-control-deck.pages.dev/api/version";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(12);
 
-    private readonly HttpClient _http = http ?? new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(6) })
+    private readonly HttpClient _http = http ?? CreateDefault();
+
+    private static HttpClient CreateDefault()
     {
-        Timeout = Timeout,
-        DefaultRequestHeaders = { { "User-Agent", "TRAY-Control-Deck/" + Protocol.ProtocolInfo.AppVersion } },
-    };
+        var c = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(6) }) { Timeout = UpdateService.Timeout };
+        c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "TRAY-Control-Deck/" + Protocol.ProtocolInfo.AppVersion);
+        return c;
+    }
 
     /// <summary>Reads and parses the manifest. Exposed for tests and for the Studio "details" view.</summary>
     public async Task<(UpdateManifest? manifest, string? error)> FetchManifestAsync(string url, CancellationToken ct)

@@ -120,7 +120,7 @@ public sealed partial class EngineHost
             ["verified"] = win?["verified"]?.DeepClone(), ["fileName"] = win?["fileName"]?.DeepClone(),
             ["version"] = winTarget?.Version ?? check.LatestVersion, ["releaseUrl"] = check.ReleaseUrl, ["updateMode"] = winTarget?.UpdateMode ?? "in_place",
             ["files"] = files, ["errors"] = errors, ["apkCached"] = files.OfType<JsonObject>().Count(f => f["platform"]?.ToString() != "Windows"),
-            ["error"] = win is null ? (errors.FirstOrDefault()?["error"]?.ToString() ?? "no installer in the manifest") : null,
+            ["error"] = win is null ? ((errors.FirstOrDefault() as JsonObject)?["error"]?.ToString() ?? "no installer in the manifest") : null,
         };
     }
 

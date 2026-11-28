@@ -1,28 +1,82 @@
 {
  "lang": "en",
- "total": 4,
+ "total": 13,
  "failed": 0,
  "results": [
   {
-   "name": "deck-en-deck",
+   "name": "studio-en-home",
    "text": [],
    "attrs": [],
    "errors": []
   },
   {
-   "name": "deck-en-widgets",
+   "name": "studio-en-library",
    "text": [],
    "attrs": [],
    "errors": []
   },
   {
-   "name": "deck-en-offline",
+   "name": "studio-en-sensors",
    "text": [],
    "attrs": [],
    "errors": []
   },
   {
-   "name": "deck-en-pair",
+   "name": "studio-en-media",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-macros",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-automation",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-themes",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-ambient",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-connect",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-data",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-logs",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-settings",
+   "text": [],
+   "attrs": [],
+   "errors": []
+  },
+  {
+   "name": "studio-en-editor",
    "text": [],
    "attrs": [],
    "errors": []

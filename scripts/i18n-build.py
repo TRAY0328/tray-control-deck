@@ -14,9 +14,16 @@ same keys (checked by scripts/i18n-check.py). Run this after editing any languag
 """
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KOTLIN_SOURCES = [
+    'android/app/src/main/java/com/tray/controldeck/net/DeckClient.kt',
+    'android/app/src/main/java/com/tray/controldeck/web/WebDeck.kt',
+    'android/app/src/main/java/com/tray/controldeck/protocol/Protocol.kt',
+    'android/app/src/main/java/com/tray/controldeck/net/PinnedTls.kt',
+]
 I18N = os.path.join(ROOT, 'i18n')
 OUT = {
     'studio': os.path.join(ROOT, 'windows/src/TrayDeck.Studio/ui/i18n/messages.js'),
@@ -52,20 +59,31 @@ def load():
 
 def kotlin(catalogue):
     """Ui.kt: the Korean source sentences the native code shows, with the same four translations."""
-    keys = sorted(k for k in catalogue['ko'] if any('\uac00' <= ch <= '\ud7a3' for ch in k))
+    # Only the sentences the native code actually asks for (Ui.t/Ui.f keys in the Kotlin sources);
+    # chained map parts keep every function well under the JVM's 64 KiB method limit.
+    used = set()
+    for path in KOTLIN_SOURCES:
+        for m in re.finditer(r'Ui\.(?:t|f)\("((?:[^"\\]|\\.)*)"', open(os.path.join(ROOT, path), encoding='utf-8').read()):
+            used.add(m.group(1).replace('\\"', '"').replace('\\\\', '\\'))
+    keys = sorted(used)
+
     def lit(v):
         bs = chr(92)
-        out = v.replace(bs, bs + bs)          # backslash first
-        out = out.replace(chr(34), bs + chr(34))  # then the double quote
-        out = out.replace('$', bs + '$')      # Kotlin template marker
+        out = v.replace(bs, bs + bs)
+        out = out.replace(chr(34), bs + chr(34))
+        out = out.replace('$', bs + '$')
         out = out.replace(chr(10), bs + 'n').replace(chr(13), bs + 'r').replace(chr(9), bs + 't')
         return chr(34) + out + chr(34)
-    rows = []
-    for k in keys:
-        vals = ', '.join(f'{lit(l)} to {lit(str(catalogue[l].get(k, k)))}' for l in LANGS) if False else ', '.join(
-            f'{lit(l)} to {lit(str(catalogue[l].get(k, k)))}' for l in LANGS)
-        rows.append(f'        {lit(k)} to mapOf({vals}),')
-    body = '\n'.join(rows)
+
+    parts = [keys[i:i + 250] for i in range(0, len(keys), 250)] or [[]]
+    funcs = []
+    for n, chunk in enumerate(parts, 1):
+        rows = []
+        for k in chunk:
+            vals = ', '.join(f'{lit(l)} to {lit(str(catalogue[l].get(k, k)))}' for l in LANGS)
+            rows.append(f'        {lit(k)} to mapOf({vals}),')
+        funcs.append(f'    private fun part{n}(): Map<String, Map<String, String>> = mapOf(\n' + '\n'.join(rows) + '\n    )')
+    table = '\n    ) + '.join(f'part{n}()' for n in range(1, len(parts) + 1))
     return HEADER_KT + f'''package com.tray.controldeck.protocol
 
 import com.tray.controldeck.BuildConfig
@@ -75,11 +93,12 @@ import java.util.Locale
  * Native texts for the Android app (connection status, diagnostics, pairing errors).
  * GENERATED from i18n/{{ko,en,ja,zh-CN}}.json by scripts/i18n-build.py — edit the language files, not this object.
  * Keys are the Korean source sentence, so a missing translation falls back to Korean instead of showing an id.
+ * Only the sentences the Kotlin sources use are included.
  */
 object Ui {{
-    private val TABLE: Map<String, Map<String, String>> = mapOf(
-{body}
-    )
+{chr(10).join(funcs)}
+
+    private val TABLE: Map<String, Map<String, String>> = {table}
 
     /** Build default language, else the system locale. */
     @Volatile
