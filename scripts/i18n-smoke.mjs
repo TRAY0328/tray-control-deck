@@ -23,7 +23,9 @@ function stage(relDir, files) {
   mkdirSync(join(dest, 'i18n'), { recursive: true });
   for (const f of files) {
     const src = readFileSync(join(root, relDir, f), 'utf8').replace(/from '(\.[^']+)\.js'/g, "from '$1.mjs'");
-    writeFileSync(join(dest, f.replace(/\.js$/, '.mjs')), src);
+    const out = join(dest, f.replace(/\.js$/, '.mjs'));
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, src);
   }
   return dest;
 }
@@ -59,7 +61,8 @@ function checkDictionary(name, dict) {
 
 // ── Windows Studio ──
 const studio = stage('windows/src/TrayDeck.Studio/ui',
-  ['i18n.js', 'i18n/en.common.js', 'i18n/en.views.js', 'i18n/en.editor.js', 'core.js', 'views.js', 'editor.js', 'icons.js']);
+  ['i18n.js', 'i18n/en.common.js', 'i18n/en.views.js', 'i18n/en.editor.js', 'core.js', 'views.js', 'editor.js', 'icons.js',
+    'fx/themefx.js', 'fx/builtin-themes.js']);
 const S = await import(pathToFileURL(join(studio, 'i18n.mjs')).href);
 const studioWords = checkDictionary('studio', S.EN);
 

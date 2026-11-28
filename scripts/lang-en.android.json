@@ -30,7 +30,7 @@
  "28": "<div class=\"working\"><div class=\"orbit\"><i></i><i></i><i></i><b></b></div><p>{1}</p><span style=\"color:var(--dim);font-size:13px;margin-top:6px\">{2}</span></div>",
  "29": "Reconnect",
  "30": "Diagnose connection",
- "31": "<div class=\"ico\">{1}</div>{2}<div class=\"badge-off\">{3}</div>",
+ "31": "<div class=\"ico tdi\">{1}</div>{2}<div class=\"badge-off\">{3}</div>",
  "32": "Not connected to the PC, so nothing was run (no command is queued)",
  "33": "The PC shuts down in {1} seconds. Unsaved documents may make Windows block it, and 'Cancel shutdown' stops it.",
  "34": "The PC restarts in {1} seconds. 'Cancel shutdown' stops it.",

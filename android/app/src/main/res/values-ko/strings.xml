@@ -61,6 +61,10 @@
     <string name="wol_no_info">PC의 Wake-on-LAN 정보가 없습니다. PC가 켜진 상태에서 한 번 연결해 주세요.</string>
     <string name="wol_sent">매직 패킷 전송 완료 (%1$s) — 부팅 확인 대기 중</string>
 
+    <!-- form factor (device info sheet) -->
+    <string name="form_phone">폰</string>
+    <string name="form_tablet">태블릿</string>
+    <string name="info_app_form">%1$s · %2$s · 프로토콜 v1</string>
     <string name="info_protocol">%1$s · 프로토콜 v1</string>
     <string name="info_display">%1$d×%2$d · %3$ddpi · %4$sHz (시스템 보고값)</string>
     <string name="info_cache">%1$d MiB 사용 · 여유 %2$d MiB</string>

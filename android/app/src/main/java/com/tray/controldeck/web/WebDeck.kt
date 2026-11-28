@@ -193,7 +193,7 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         fun d(i: Int) = a.getOrNull(i)?.jsonPrimitive?.doubleOrNull
         return when (method) {
             "ready" -> jsonOf("link" to linkJson(), "profile" to profileJson(client.profile.value), "catalog" to catalogJson(), "appState" to client.appState.value,
-                "media" to client.mediaState.value, "device" to deviceJson(), "prefs" to prefsJson(),
+                "media" to client.mediaState.value, "device" to deviceJson(), "prefs" to prefsJson(), "formFactor" to BuildConfig.FORM_FACTOR,
                 "lang" to L10n.lang, "systemLang" to (if (java.util.Locale.getDefault().language == "ko") "ko" else "en"),
                 "langs" to JsonArray(listOf(JsonPrimitive(L10n.SYSTEM), JsonPrimitive("ko"), JsonPrimitive("en")))).toString()
             "scanQr" -> { val id = "p" + seq.incrementAndGet(); web.post { host.requestQrScan { resolve(id, it) } }; jsonOf("pending" to id).toString() }
@@ -278,7 +278,8 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         return jsonOf(
             "hostName" to h?.hostName, "addresses" to h?.let { (listOfNotNull(it.lastAddress) + it.addresses).distinct().joinToString() + " : ${it.port}" },
             "fingerprint" to h?.let { Crockford.fingerprintFromPin(it.spkiPin) }, "wol" to h?.wol?.let { "${it.mac} (${it.adapter ?: "-"}) → ${it.broadcast ?: "255.255.255.255"}" },
-            "app" to L10n.str(R.string.info_protocol, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"), "device" to "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "app" to L10n.str(R.string.info_app_form, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                L10n.str(if (BuildConfig.FORM_FACTOR == "phone") R.string.form_phone else R.string.form_tablet)), "device" to "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "display" to L10n.str(R.string.info_display, dm.widthPixels, dm.heightPixels, dm.densityDpi, hz?.let { "%.0f".format(it) } ?: "?"),
             "cache" to L10n.str(R.string.info_cache, (client.assets.usedBytes() / 1048576).toInt(), (client.assets.freeBytes() / 1048576).toInt()),
         )

@@ -1,47 +1,44 @@
-## 무엇을 바꾸나요
+## What changes
 
-<!-- 한 문단으로: 변경 목적, 사용자 영향, 관련 이슈(Closes #…) -->
+<!-- One paragraph: purpose, user impact, related issue (Closes #…) -->
 
-## 왜 필요한가요
+## Why
 
-<!-- 재현 가능한 문제, 근거(로그·테스트·스크린샷), 검토한 대안 -->
+<!-- Reproducible problem, evidence (log / test / screenshot), alternatives considered -->
 
-## 변경 유형
+## Type
 
-- [ ] 버그 수정
-- [ ] 새 기능
-- [ ] 프로토콜 / 스키마
-- [ ] 문서
-- [ ] 테마 / 번역
-- [ ] 빌드 · CI · 의존성
-- [ ] 리팩터링 (동작 변화 없음)
+- [ ] Bug fix
+- [ ] New feature
+- [ ] Protocol / schema
+- [ ] Documentation
+- [ ] Theme / translation
+- [ ] Build, CI or dependency
+- [ ] Refactor (no behaviour change)
 
-## 검증
+## Verification
 
-<!-- 실제로 실행한 명령과 결과. 실행하지 않은 것은 PASS로 적지 마세요. -->
+<!-- The commands you actually ran and their results. Never write PASS for something you did not run. -->
 
 ```
-dotnet test windows/TrayControlDeck.sln -c Release        → 57 / 57
-android: :app:testDebugUnitTest :app:lintRelease           → 10 / 10, lint 0
+dotnet test windows/TrayControlDeck.sln -c Release        → … / …
+android: :app:testDebugUnitTest :app:lintRelease           → … / …, lint 0
 scripts/interop-test.sh                                    → INTEROP OK
-UI 미리보기 (Chromium)                                     → JS 오류 0
+python3 scripts/verify-i18n.py                             → 0 failure(s)
+python3 scripts/sync-theme-runtime.py --check              → up to date
+node scripts/hub-render-check.mjs                          → all checks passed   (Themes screen)
+UI preview (Chromium)                                      → 0 JS errors
 ```
 
-- [ ] 위 테스트를 실행했고 결과를 적었습니다
-- [ ] 프로토콜 스키마를 바꿨다면 `protocol/fixtures/`와 **.NET·Kotlin 양쪽 테스트**를 갱신했습니다
-- [ ] 새 동작에 테스트를 추가했거나, 추가하지 못한 이유와 수동 절차를 적었습니다
-- [ ] 실기기에서 확인하지 못한 동작을 "완성/PASS"로 표기하지 않았습니다
-- [ ] UI 변경은 스크린샷(가능하면 실기기)을 첨부했습니다
-- [ ] `docs/KNOWN_LIMITATIONS.md` · `CHANGELOG.md`에 반영할 내용이 있으면 반영했습니다
-- [ ] 비밀·토큰·개인정보가 코드·로그·스크린샷에 없습니다
-- [ ] 새 의존성의 라이선스와 버전 고정 이유를 확인했습니다
+- [ ] I ran the checks above and wrote the results here
+- [ ] A protocol change updates `protocol/fixtures/` **and both** the .NET and Kotlin tests
+- [ ] New behaviour has a test, or the reason it could not have one plus a manual procedure
+- [ ] Nothing unverified on real hardware is marked "complete / PASS"
+- [ ] A UI change comes with a screenshot (device capture if possible)
+- [ ] `docs/KNOWN_LIMITATIONS.md` and `CHANGELOG.md` are updated where relevant
+- [ ] No secrets, tokens or personal data in code, logs or screenshots
+- [ ] New dependencies: licence checked and the pinned version justified
 
-## 스크린샷 / 로그
+## Screenshots / logs
 
-<!-- 필요 시 첨부. 개인정보·토큰은 가려 주세요. -->
-
-## 체크리스트
-
-- [ ] [CONTRIBUTING.md](../CONTRIBUTING.md)의 규칙을 따랐습니다
-- [ ] [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)를 준수합니다
-- [ ] 기여 내용을 [MIT License](../LICENSE)로 배포하는 데 동의합니다
+<!-- Drag files here. Mask IPs, user names and personal data. -->

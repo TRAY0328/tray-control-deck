@@ -1,4 +1,128 @@
-# 보안 정책 (Security Policy)
+# Security Policy
+
+This document covers the supported versions, the threat model in one table, how certificate pinning works, how to
+report a vulnerability and what residual risk remains. Implementation detail lives in
+[docs/threat-model.md](docs/threat-model.md), [docs/protocol.md](docs/protocol.md) and
+[docs/architecture.md](docs/architecture.md).
+
+## 1. Supported versions
+
+| Version | Security fixes |
+|---|---|
+| **1.2.x** (protocol v1) | supported |
+| 1.1.x (protocol v1) | supported |
+| 1.0.x | upgrade to the latest 1.2.x for fixes |
+| Unreleased private builds before 1.1 | not supported |
+
+Protocol v1 stays backward compatible; security changes are made additively inside v1. A breaking change bumps
+`protocolVersion` and is called out in the release notes.
+
+## 2. Threat model summary
+
+Assumption: **the PC and the tablet share a LAN (private addresses), and that LAN may contain untrusted devices.** No
+port is opened to the internet.
+
+| Threat | Defence | Automated tests |
+|---|---|---|
+| An unauthorised device on the same Wi-Fi | TLS + SPKI pinning, device token (the server stores only its HMAC-SHA256 hash), one-time QR nonce | T004, T008 |
+| A fake PC / fake mDNS responder | Discovery only yields address candidates; a mismatched `spkiSha256`/`hostId` is rejected during the TLS handshake | T009 |
+| QR replay or brute force | 120 s expiry, atomic single use, reissue revokes the previous code, 10/min per IP plus a global limit, PC approval required, 50-bit short code | T006, T007 |
+| Duplicate or replayed commands | `(deviceId, requestId)` UNIQUE ledger, revision check, no re-run of risky work, offline commands never stored | T046, T047, T028 |
+| Arbitrary command execution | No shell endpoint on the LAN API, only tile ids registered on the PC, scripts with structured argv/working dir/timeout, URL scheme allow-list, OS-critical processes cannot be terminated | T092 |
+| A hostile profile (`.traydeck`) or theme pack (`.traytheme`) | Zip-slip/absolute paths/symlinks/unknown entries/zip bombs refused, size and count limits, checksums, imported scripts/power/absolute paths/rules disabled, SVG scripts and external references refused | T081, T080 |
+| Overload or a very slow client | 64 KiB messages, 60 messages/s, 4 sessions, 512-entry high-priority queue (then disconnect), 64-entry telemetry queue (drop-oldest), 15 s request headers | T092 |
+| Credential theft | Windows DPAPI (CurrentUser + entropy), Android Keystore AES-GCM, log masking, auth hashes and OBS passwords stripped from backups, `httpToken` memory only | T091, T079 |
+| Lock screen or privilege escalation | Engine runs `asInvoker`, refuses input on the lock/secure desktop, fails clearly on UIPI, never bypasses UAC, the sensor helper is a read-only pipe | T048, T082 |
+| Lost device | Revoke on the PC: device hash deleted, session closed, `DEVICE_REVOKED` | T010 |
+| Exposure to the public internet | Only private/link-local/loopback origins are accepted (middleware), firewall rules are private-profile + local subnet, no UPnP | design |
+
+### 2.1 Certificate pinning
+
+- On start the PC creates a **self-signed ECDSA P-256** certificate and protects the private key with DPAPI.
+- The QR code (or the manual pairing data) carries `spkiSha256 = base64(SHA-256(SubjectPublicKeyInfo))`.
+- The tablet's `PinnedTrustManager` compares that value with the server certificate's SPKI hash and **aborts the TLS
+  handshake** on a mismatch. A discovered address belonging to an attacker cannot connect, because its certificate
+  differs.
+- If you reinstall or reset the PC and the key changes, the tablet shows *"The PC security key differs…"*. **Do not
+  ignore that warning** — pair again only if you really changed your own PC.
+- Authentication is token based; **mutual TLS (client certificates) is not used.** Server key protection (DPAPI) and
+  device token storage (Keystore) are therefore the core of trust.
+
+### 2.2 Design invariants
+
+1. A tablet sends only `tileId` + `gesture`. Shell strings, paths and argv are never accepted from the LAN.
+2. The engine runs with ordinary user rights and never bypasses UAC, UIPI or the lock screen.
+3. Input made while disconnected is not stored and is not replayed after a reconnect. Anything unfinished when the
+   engine restarts is `UNKNOWN_OUTCOME`.
+4. An unsupported sensor reads `null` + `UNSUPPORTED`, never `0`. A security-relevant failure is never shown as
+   success.
+5. No outside server, cloud or account is added to the product. (The theme hub is an optional read-only download from
+   the project's own static site; it is https-only, size-capped, and every file still goes through the pack importer.
+   The product keeps working with the hub unreachable.)
+
+## 3. Reporting a vulnerability
+
+**Do not open a public issue.** Use one of the private channels:
+
+- GitHub **Private vulnerability reporting / Security Advisory**:
+  <https://github.com/traydev0328/tray-control-deck/security/advisories/new>
+  (repository *Security* tab → *Report a vulnerability*)
+- If that is not possible, contact the repository owner privately through GitHub.
+
+Please include:
+
+- affected version (build SHA-256) and component (Engine / Studio / Android / installer / protocol)
+- reproduction steps or a PoC (minimal if possible)
+- what an attacker gains, and the preconditions (same LAN? physical access? a malicious profile file?)
+
+We aim to acknowledge a report within 7 days. Please give us time to ship a fix before public disclosure.
+
+### 3.1 In scope
+
+- The LAN protocol, pairing, TLS pinning, device revocation
+- The IPC boundary between Studio and Engine, and the WebView bridges (Studio page, Android player)
+- Profile/theme pack import (`.traydeck`, `.traytheme`), asset handling, the backup/restore path
+- The installer and the update path
+- The online theme hub client (URL handling, redirects, size limits, hash verification)
+
+### 3.2 Out of scope
+
+- Attacks that require an already-administrator account or code execution on the PC
+- Physical access to an unlocked device, or a device the user paired themselves
+- Denial of service that only affects the local machine's own configuration
+- Third-party components (report upstream: LibreHardwareMonitor, PresentMon, NAudio, OkHttp, …)
+- Feature requests and "hardening ideas" without a demonstrated impact
+
+## 4. Known residual risk
+
+- **Wake-on-LAN is unauthenticated by design.** Anyone on the same LAN can send a magic packet to a known MAC.
+- **No mutual TLS.** A stolen device token is usable until you revoke the device on the PC.
+- **The Windows installer is not code signed.** Verify the SHA-256 from the release before running it.
+- **Same-LAN attackers can see that the service exists** (mDNS advertisement and an open TCP port on the private
+  profile). They cannot connect without the pinned certificate and a valid token.
+- Real-device behaviour (WebView2 versions, Android vendor builds) is still unverified; see
+  [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+
+## 5. Deployment guidance
+
+- Use a private/family network profile; never expose port 43728 through a router.
+- Revoke a device you no longer use (Studio → Connect · devices → Disconnect).
+- Keep the PC's Windows and the tablet's WebView/Chrome up to date.
+- Treat `.traydeck` and `.traytheme` files from strangers as untrusted input; the importer will refuse obviously
+  hostile content, but a theme can still be ugly, and an imported profile's scripts stay disabled until you enable
+  them.
+
+## 6. Licence
+
+Security reports and fixes are handled under the [MIT License](LICENSE).
+
+---
+
+## 한국어 (Korean)
+
+아래는 같은 내용의 한국어 원문입니다. 영어 본문과 충돌하면 영어 본문이 기준입니다.
+
+# 보안 정책
 
 이 문서는 TRAY Control Deck의 **지원 범위, 위협 모델 요약, 인증서 고정 동작, 취약점 제보 절차, 알려진 잔여 위험**을 정리합니다. 구현 세부는 [docs/threat-model.md](docs/threat-model.md), [docs/protocol.md](docs/protocol.md), [docs/architecture.md](docs/architecture.md)를 참고하세요.
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using TrayDeck.Core.Data;
 using TrayDeck.Core.Ipc;
@@ -58,7 +59,7 @@ public static class EngineIpc
         ipc.Register("profile.create", p =>
         {
             var prof = p["template"]?.ToString() == "empty"
-                ? new Profile { Pages = [new Page { PageId = "main", Name = "MAIN" }], Themes = BuiltinThemes.All() }
+                ? new Profile { Pages = [new Page { PageId = "main", Name = "MAIN" }] }
                 : DefaultProfileFactory.Create();
             prof.ProfileId = "p" + Guid.NewGuid().ToString("N")[..10];
             prof.Name = p["name"]?.ToString() ?? "새 프로필";
@@ -88,6 +89,47 @@ public static class EngineIpc
             e.Profiles.SaveDraft(prof);
             e.Audit.Add("profile", "PROFILE_IMPORTED", "info", $"{prof.Name}, disabled={rep.Disabled.Count}");
             return new JsonObject { ["profileId"] = prof.ProfileId, ["disabled"] = J(rep.Disabled), ["missingApps"] = J(rep.MissingApps), ["issues"] = J(rep.Issues) };
+        });
+
+        // ── theme packs (.traytheme) — import stores assets and returns the themes; the Studio adds them to the draft (undoable)
+        ipc.Register("theme.importPack", p =>
+        {
+            var rep = ThemePackage.Import(Req(p, "path"), e.Assets);
+            e.Audit.Add("profile", "THEME_PACK_IMPORTED", "info", $"{rep.Meta.Name}: {rep.Themes.Count} themes, {rep.AssetsImported} assets");
+            return new JsonObject
+            {
+                ["meta"] = JsonSerializer.SerializeToNode(rep.Meta, Json.Options), ["themes"] = JsonSerializer.SerializeToNode(rep.Themes, Json.Options),
+                ["issues"] = J(rep.Issues), ["assetsImported"] = rep.AssetsImported, ["previewHash"] = rep.PreviewHash, ["license"] = rep.LicenseText, ["readme"] = rep.Readme,
+            };
+        });
+        ipc.Register("theme.exportPack", p =>
+        {
+            var themes = JsonSerializer.Deserialize<List<ThemeDef>>(p["themes"]!.ToJsonString(), Json.Options) ?? [];
+            var m = p["meta"] as JsonObject ?? new JsonObject();
+            var meta = new ThemePackMeta(m["name"]?.ToString() ?? themes.FirstOrDefault()?.Name ?? "Theme pack", m["author"]?.ToString(), m["description"]?.ToString(), m["license"]?.ToString(), m["homepage"]?.ToString());
+            var errs = new List<string>();
+            foreach (var t in themes) ProfileValidator.ValidateTheme(t, t.ThemeId, (path, msg) => errs.Add($"{path}: {msg}"), (_, _) => { });
+            if (errs.Count > 0) throw new InvalidDataException(L10n.T("테마 검증 실패:\n{0}", string.Join("\n", errs.Take(10))));
+            ThemePackage.Export(themes, meta, e.Assets, Req(p, "path"), p["previewHash"]?.ToString(), p["licenseText"]?.ToString());
+            return JsonValue.Create(true);
+        });
+        ipc.Register("theme.builtins", _ => JsonSerializer.SerializeToNode(BuiltinThemes.All(), Json.Options));
+
+        // ── online theme hub (website /api/themes) — listing is cached (10 min TTL, disk copy for offline),
+        //    installing downloads a .traytheme pack or a ThemeDef JSON and stores it here; the Studio applies it.
+        ipc.Register("theme.online.list", async p => await e.Hub.ListAsync(e.Settings, p["refresh"]?.GetValue<bool>() == true, p["query"]?.ToString()));
+        ipc.Register("theme.online.install", async p =>
+        {
+            var id = Req(p, "themeId");
+            var r = await e.Hub.InstallAsync(e.Settings, e.Assets, id);
+            var count = (r["themes"] as JsonArray)?.Count ?? 0;
+            e.Audit.Add("theme", "THEME_HUB_INSTALLED", "info", $"{id} via {r["via"]}: {count} theme(s), {r["assetsImported"]} asset(s)");
+            return r;
+        });
+        ipc.Register("theme.online.config", p =>
+        {
+            if (p.ContainsKey("hubUrl")) { e.Hub.SetHubUrl(e.Settings, p["hubUrl"]?.ToString()); e.Audit.Add("theme", "THEME_HUB_CONFIGURED", "info", e.Hub.Config(e.Settings)["hubUrl"]?.ToString() ?? ""); }
+            return e.Hub.Config(e.Settings);
         });
 
         // ── assets

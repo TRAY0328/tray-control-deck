@@ -1,6 +1,7 @@
 // Studio views (everything except the deck editor). Live data comes only from the Engine; nothing here is simulated.
-import { S, doc, E, T, host, h, ic, svg, btn, card, cardH, row, field, text, num, select, toggle, color, seg, dim, toast, ask, info, modal, keepFocus,
+import { S, doc, E, T, host, h, ic, svg, $, btn, card, cardH, row, field, text, num, select, toggle, color, seg, dim, toast, ask, info, modal, keepFocus,
   mk, newId, addTile, actionFor, assetUrl, refreshCache, bytes, fmtValue, statusText, hhmmss, ymdhm, stamp, countTo, sparkPath } from './core.js';
+import { createFx, normalizeTheme } from './fx/themefx.js';
 import { i18n, locale, getLang, setLang, LANG_NAMES } from './i18n.js';
 
 const go = k => window.studioNavigate(k);
@@ -483,13 +484,295 @@ function themePreview(t) {
   const k = t.tokens;
   const tiles = [['play', 0], ['volume', 0], ['chip', 1], ['moon', 0], ['gamepad', 0], ['globe', 0], ['record', 0]];
   return h('div', { class: 'tprev', style: { background: k.background, '--tr': Math.min(k.radius, 18) + 'px' } }, tiles.map(([n, wide], i) =>
-    h('i', { class: wide ? 'wide' : '', style: { background: k.surface, color: i === 2 ? k.success : k.accent, boxShadow: k.glow || k.outline ? `0 0 0 1.5px ${k.accent}88${k.glow ? `, 0 0 14px -4px ${k.accent}` : ''}` : '0 6px 14px -8px rgba(0,0,0,.5)' } }, ic(n))));
+    h('i', { class: wide ? 'wide' : '', style: { background: k.surface, color: i === 2 ? k.success : k.accent, boxShadow: k.glow || k.outline ? `0 0 0 1.5px ${k.accent}88${k.glow ? `, 0 0 14px -4px ${k.accent}` : ''}` : `0 6px 14px -8px rgba(0,0,0,.5)` } }, ic(n))));
 }
+
+// ── online theme hub: the website store, rendered with the real themefx runtime ──
+// The engine does the network work (the page has none), caches the list for 10 minutes on disk and returns plain
+// theme objects. This block only lists, filters, previews and — after a click — adopts what came back into the draft.
+const HUB_TTL_MS = 10 * 60 * 1000;   // mirrors ThemeHub.ListTtl
+const hubState = { data: null, at: 0, error: null, q: '', source: 'all', effect: 'all', loading: null, config: null };
+
+const fxLive = new Map();            // key → { fx, el, theme }
+let fxObserver = null;
+
+function hubFxStop(key) { const r = fxLive.get(key); if (r) { try { r.fx.stop(); } catch { } } }
+function hubFxDestroyAll() {
+  for (const [, r] of fxLive) { try { r.fx.destroy(); } catch { } }
+  fxLive.clear();
+  try { fxObserver?.disconnect(); } catch { }
+  fxObserver = null;
+}
+/** Starts the animated background for one card; the caller only hands in elements that are on screen. */
+function hubFxStart(key, hostEl, theme) {
+  if (fxLive.has(key)) return fxLive.get(key).fx;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let fx;
+  try { fx = createFx(hostEl, theme, { dpr: 1, maxFps: 24, reduced }); } catch (e) { console.error(e); return null; }
+  fxLive.set(key, { fx, el: hostEl, theme });
+  fx.start();
+  return fx;
+}
+/** Runs fx only for cards inside the viewport (eight at most) — a long store list stays smooth. */
+function hubFxWatch(cards) {
+  if (typeof IntersectionObserver !== 'function') { for (const el of cards) hubFxStart(el.dataset.fxkey, el, el._theme); return; }
+  fxObserver = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      const key = e.target.dataset?.fxkey; if (!key) continue;
+      if (e.isIntersecting) { if (fxLive.size < 8) hubFxStart(key, e.target, e.target._theme); }
+      else hubFxStop(key);
+    }
+  }, { root: null, rootMargin: '160px' }); // viewport, not the grid: the page scrolls in #view
+  for (const el of cards) fxObserver.observe(el);
+}
+
+async function hubFetch(refresh) {
+  if (!refresh && hubState.data && Date.now() - hubState.at < HUB_TTL_MS) return hubState.data;
+  if (hubState.loading) return hubState.loading;
+  hubState.loading = (async () => {
+    try {
+      const r = await E('theme.online.list', { refresh: !!refresh, query: null }, 25_000);
+      hubState.data = r; hubState.at = Date.now();
+      hubState.error = r?.ok === false ? (r.error || i18n('테마 허브에 연결하지 못했습니다')) : null;
+      return r;
+    } catch (e) {
+      hubState.error = e.message;
+      return hubState.data;
+    } finally { hubState.loading = null; }
+  })();
+  return hubState.loading;
+}
+
+function hubInstalled() {
+  const ids = new Set(S.catalog?.themeIds || []);
+  for (const t of P()?.themes || []) ids.add(t.themeId);
+  return ids;
+}
+
+function hubVisible() {
+  const all = hubState.data?.themes || [];
+  const q = hubState.q.trim().toLowerCase();
+  return all.filter(t => {
+    if (hubState.source !== 'all' && (t.source || 'community') !== hubState.source) return false;
+    if (hubState.effect !== 'all' && (t.effect || 'none') !== hubState.effect) return false;
+    if (!q) return true;
+    const hay = [t.name, t.author, t.description, t.id, ...(t.tags || [])].join(' ').toLowerCase();
+    return q.split(/\s+/).every(w => hay.includes(w));
+  });
+}
+
+function hubEffects() {
+  const set = new Set();
+  for (const t of hubState.data?.themes || []) if (t.effect) set.add(t.effect);
+  return [...set].sort();
+}
+
+/** Sample deck tiles in the theme's own colours — a card should read as a deck, not as a swatch list. */
+function themedTiles(theme, big) {
+  if (!theme) return null;
+  const t = normalizeTheme(theme), k = t.tokens, look = t.tile || {};
+  const shape = { rounded: '14px', pill: '999px', cut: '14px', sharp: '2px', blob: '26px' }[look.shape] || '14px';
+  const glow = k.glow ? `0 0 0 1.5px ${k.accent}99, 0 10px 30px -14px ${k.accent}` : '0 8px 22px -14px rgba(0,0,0,.7)';
+  const bg = look.surface === 'glass' ? k.surface + 'b8'
+    : look.surface === 'gradient' ? `linear-gradient(150deg, ${k.surface}, ${k.surfaceAlt})`
+      : look.surface === 'outline' ? 'transparent' : k.surface;
+  const labels = [i18n('음악'), i18n('볼륨'), i18n('센서'), i18n('게임')];
+  return h('div', { class: 'hub-tiles' + (big ? ' big' : ''), style: { background: k.background } },
+    ['play', 'volume', 'chip', 'gamepad'].map((n, i) => h('i', {
+      style: {
+        background: bg, color: i === 2 ? k.success : k.accent, borderRadius: shape,
+        border: look.surface === 'outline' ? `1.5px solid ${k.accent}` : '0', boxShadow: glow,
+      },
+    }, ic(n), h('span', { style: { color: k.text } }, labels[i]))));
+}
+
+/** Preview dialog: live fx background, sample tiles, tokens and author/licence before anything is downloaded. */
+function hubPreview(t) {
+  const hostEl = h('div', { class: 'hub-big' });
+  const k = t.theme?.tokens || {};
+  const swatches = ['background', 'surface', 'accent', 'text', 'success', 'warning', 'danger']
+    .filter(key => k[key]).map(key => h('i', { style: { background: k[key] }, title: k[key] }));
+  const meta = h('dl', { class: 'kv' },
+    t.author ? [h('dt', null, i18n('작성자')), h('dd', null, t.author)] : null,
+    h('dt', null, i18n('출처')), h('dd', null, t.source === 'official' ? i18n('공식') : i18n('커뮤니티')),
+    h('dt', null, i18n('이펙트')), h('dd', null, t.effect || 'none'),
+    t.tags?.length ? [h('dt', null, i18n('태그')), h('dd', null, t.tags.join(', '))] : null,
+    t.license ? [h('dt', null, i18n('라이선스')), h('dd', null, t.license)] : null);
+  const body = h('div', null, hostEl, themedTiles(t.theme, true),
+    h('div', { class: 'row between', style: { margin: '14px 0' } }, h('div', { class: 'swatches' }, swatches),
+      h('span', { class: 'dim tiny' }, t.downloads ? i18n('내려받기 {1}회', { 1: t.downloads }) : '')),
+    t.description ? h('p', { class: 'sub' }, t.description) : null, meta);
+  const installed = hubInstalled().has(t.id);
+  const answer = modal({
+    title: t.name, icon: 'palette', wide: true, body, cancelValue: 'close',
+    buttons: [{ label: i18n('닫기'), value: 'close', cls: 'ghost' },
+      { label: installed ? i18n('페이지에 적용') : i18n('다운로드 및 적용'), value: installed ? 'apply' : 'install', cls: 'primary' }],
+  }).finally(() => { setTimeout(() => hubFxStop('hub-preview'), 0); });
+  if (t.theme) setTimeout(() => hubFxStart('hub-preview', hostEl, t.theme), 30);
+  return answer.then(v => {
+    if (v === 'install') return hubInstall(t);
+    if (v === 'apply') return hubApplyInstalled(t);
+    return null;
+  });
+}
+
+/** Adds the downloaded theme objects to the draft and points the current page at the first one (undoable). */
+function hubAdopt(themes, themeId) {
+  const first = themes.find(x => x.themeId === themeId) || themes[0];
+  doc.mutate(i18n('온라인 테마 설치'), p => {
+    p.themes = p.themes || [];
+    for (const t of themes) {
+      const i = p.themes.findIndex(x => x.themeId === t.themeId);
+      if (i >= 0) p.themes[i] = t; else p.themes.push(t);
+    }
+    const pg = p.pages.find(x => x.pageId === doc.pageId) || p.pages[0];
+    if (pg) pg.themeId = first.themeId;
+  });
+  return first;
+}
+
+async function hubInstall(t) {
+  toast(i18n('{1} 내려받는 중…', { 1: t.name }), 'info');
+  const r = await E('theme.online.install', { themeId: t.id }, 180_000);
+  const themes = r?.themes || [];
+  if (!themes.length) throw new Error(i18n('테마를 받지 못했습니다'));
+  hubAdopt(themes, themes[0].themeId);
+  await doc.save();
+  const ap = await doc.apply();
+  toast(ap?.ok ? i18n('설치하고 현재 페이지에 적용했습니다') : i18n('테마를 설치했지만 적용하지 못했습니다: {1}', { 1: ap?.msg || '' }), ap?.ok ? 'ok' : 'warn');
+  document.dispatchEvent(new CustomEvent('traydeck:hub-changed'));
+  return themes[0];
+}
+
+function hubApplyInstalled(t) {
+  const local = [...(S.catalog.themes || []), ...(P().themes || [])].find(x => x.themeId === t.id);
+  if (!local) return hubInstall(t);
+  doc.mutate(i18n('테마 적용'), p => { const pg = p.pages.find(x => x.pageId === doc.pageId) || p.pages[0]; if (pg) pg.themeId = local.themeId; });
+  toast(i18n('\'{1}\'에 {2} 적용', { 1: doc.page?.name || '', 2: local.name }), 'ok');
+  return Promise.resolve(local);
+}
+
+async function hubImportFile() {
+  const files = await host('dialog.open', { filter: i18n('테마팩') + '|*.traytheme', title: i18n('테마팩 가져오기') });
+  const path = files?.[0]; if (!path) return null;
+  const r = await E('theme.importPack', { path }, 120_000);
+  const themes = r?.themes || [];
+  if (!themes.length) throw new Error(i18n('테마팩에 테마가 없습니다'));
+  hubAdopt(themes, themes[0].themeId);
+  await doc.save();
+  toast(i18n('테마팩을 가져왔습니다 ({1}개 테마)', { 1: themes.length }), 'ok');
+  document.dispatchEvent(new CustomEvent('traydeck:hub-changed'));
+  return themes[0];
+}
+
+async function hubSettings() {
+  let cfg = hubState.config;
+  if (!cfg) { try { cfg = await E('theme.online.config'); } catch { cfg = null; } }
+  const input = h('input', { class: 'inp', value: cfg?.hubUrl || '', placeholder: 'https://tray-control-deck.pages.dev' });
+  const body = h('div', null, field(i18n('테마 허브 주소'), input),
+    dim(i18n('기본값: {1}', { 1: cfg?.defaultUrl || 'https://tray-control-deck.pages.dev' }), 'tiny'),
+    h('p', { class: 'sub' }, i18n('https 주소만 사용할 수 있습니다. 비우고 저장하면 기본값으로 돌아갑니다.')));
+  const ok = await modal({
+    title: i18n('허브 설정'), icon: 'settings', body, cancelValue: false,
+    buttons: [{ label: i18n('취소'), value: false, cls: 'ghost' }, { label: i18n('저장'), value: true, cls: 'primary' }],
+  });
+  if (!ok) return;
+  try {
+    hubState.config = await E('theme.online.config', { hubUrl: input.value.trim() });
+    hubState.data = null; hubState.at = 0;
+    toast(i18n('테마 허브 주소를 저장했습니다'), 'ok');
+    document.dispatchEvent(new CustomEvent('traydeck:hub-changed'));
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function hubCard(t, i) {
+  const installed = hubInstalled().has(t.id);
+  const hostEl = h('div', { class: 'hub-fx', dataset: { fxkey: 'hub-' + t.id } });
+  hostEl._theme = t.theme;
+  return h('div', { class: 'card hub-card', style: { '--i': i } },
+    hostEl,
+    h('div', { class: 'hub-head' },
+      h('div', { class: 'row between' }, h('h3', null, t.name),
+        h('div', { class: 'row', style: { gap: '6px' } },
+          installed ? h('span', { class: 'chip accent' }, ic('check'), i18n('설치됨')) : null,
+          h('span', { class: 'chip' }, t.source === 'official' ? i18n('공식') : i18n('커뮤니티')))),
+      h('div', { class: 'dim tiny' }, [t.author ? '@' + t.author : null,
+        t.effect && t.effect !== 'none' ? i18n('이펙트') + ' · ' + t.effect : null,
+        t.tags?.length ? '#' + t.tags.slice(0, 2).join(' #') : null].filter(Boolean).join('  ·  '))),
+    themedTiles(t.theme, false),
+    h('div', { class: 'row between', style: { marginTop: 'auto' } },
+      h('div', { class: 'swatches' }, ['background', 'surface', 'accent', 'text']
+        .map(key => t.theme?.tokens?.[key] ? h('i', { style: { background: t.theme.tokens[key] }, title: t.theme.tokens[key] }) : null)),
+      h('div', { class: 'row', style: { gap: '6px' } },
+        btn(i18n('미리보기'), () => hubPreview(t), { cls: 'sm', icon: 'eye' }),
+        btn(installed ? i18n('페이지에 적용') : i18n('다운로드 및 적용'),
+          () => installed ? hubApplyInstalled(t) : hubInstall(t), { cls: 'sm primary', icon: installed ? 'check' : 'download' }))));
+}
+
+/** Hub block: title, search, source/effect filters, refresh/settings/import, status line and the card grid. */
+function hubSection() {
+  const status = h('div', { class: 'hub-status dim tiny' });
+  const grid = h('div', { class: 'grid g3 hub-grid' });
+  const count = h('span', { class: 'dim tiny' });
+
+  const search = h('input', { class: 'inp hub-search', type: 'search', placeholder: i18n('테마 검색 (이름 · 작성자 · 태그)'), value: hubState.q });
+  search.addEventListener('input', () => { hubState.q = search.value; paint(); });
+  const sources = seg([['all', i18n('전체')], ['official', i18n('공식')], ['community', i18n('커뮤니티')]], hubState.source, v => { hubState.source = v; paint(); });
+  const effects = select([['all', i18n('모든 이펙트')], ...hubEffects().map(e => [e, e])], hubState.effect, v => { hubState.effect = v; paint(); }, { key: 'hub-effect' });
+
+  const paintStatus = () => {
+    const d = hubState.data;
+    status.innerHTML = '';
+    if (!d) { status.append(hubState.error ? h('b', { style: { color: 'var(--bad)' } }, hubState.error) : i18n('불러오는 중…')); return; }
+    const when = d.fetchedAt ? new Date(d.fetchedAt) : null;
+    status.append(
+      d.offline ? h('b', { style: { color: 'var(--warn)' } }, i18n('오프라인 — 캐시된 목록을 표시합니다')) : h('span', null, i18n('자동 캐시 10분 · 필요할 때만 새로고침')),
+      h('span', null, ' · '),
+      h('span', null, i18n('{1}개 테마 · {2}개 표시 중', { 1: d.total ?? 0, 2: hubVisible().length })),
+      when ? h('span', null, ' · ' + i18n('마지막 업데이트 {1}', { 1: ymdhm(when.toISOString()) })) : null,
+      d.hubUrl ? h('span', null, ' · ' + d.hubUrl) : null);
+  };
+
+  const paint = () => {
+    hubFxDestroyAll();
+    grid.innerHTML = '';
+    const list = hubVisible();
+    for (const [i, t] of list.entries()) grid.append(hubCard(t, i));
+    if (!list.length) grid.append(h('div', { class: 'empty', style: { gridColumn: '1/-1' } }, i18n('조건에 맞는 테마가 없습니다')));
+    count.textContent = i18n('{1}개 테마 · {2}개 표시 중', { 1: hubState.data?.total ?? 0, 2: list.length });
+    paintStatus();
+    hubFxWatch([...grid.querySelectorAll('[data-fxkey]')]);
+  };
+
+  const bar = h('div', { class: 'hub-bar' },
+    h('div', { class: 'hub-filters' }, search, sources, effects),
+    h('div', { class: 'row', style: { gap: '5px' } },
+      btn(i18n('새로고침'), async () => { await hubFetch(true); paint(); }, { cls: 'sm', icon: 'refresh', tip: i18n('테마 허브에서 새로 가져옵니다') }),
+      btn('', () => hubSettings(), { cls: 'sm icon', icon: 'settings', tip: i18n('허브 설정') }),
+      btn('', () => hubImportFile(), { cls: 'sm icon', icon: 'upload', tip: i18n('테마팩 가져오기') })));
+
+  const box = h('section', { class: 'hub' },
+    h('div', { class: 'row between', style: { marginBottom: '10px' } },
+      h('div', null, h('h2', { class: 'hub-title' }, ic('globe'), i18n('온라인 테마 허브')),
+        h('p', { class: 'sub' }, i18n('홈페이지의 테마 스토어에서 바로 내려받아 적용합니다. 미리보기로 먼저 확인하고, 마음에 들면 한 번에 설치하세요.'))),
+      count),
+    bar, status, grid);
+  return { box, paint, paintStatus };
+}
+
 async function ThemesView(root, scope) {
   const wrap = h('div');
-  root.append(head('APPEARANCE', i18n('테마'), i18n('페이지마다 다른 테마를 적용할 수 있습니다. 우선순위: 타일 스타일 > 페이지 테마 > 기본 테마. 색상만으로 상태를 표현하지 않도록 태블릿은 아이콘·텍스트도 함께 표시합니다.')), wrap);
+  const hub = hubSection();
+  root.append(head('APPEARANCE', i18n('테마'), i18n('페이지마다 다른 테마를 적용할 수 있습니다. 우선순위: 타일 스타일 > 페이지 테마 > 기본 테마. 색상만으로 상태를 표현하지 않도록 태블릿은 아이콘·텍스트도 함께 표시합니다.'),
+    btn(i18n('온라인 테마 허브'), () => hub.box.scrollIntoView({ behavior: 'smooth', block: 'start' }), { icon: 'globe' }),
+    btn(i18n('테마팩 가져오기'), () => hubImportFile(), { cls: 'ghost', icon: 'upload' })), wrap);
+  const local = h('div');
+  const myThemes = h('section', { class: 'hub-mine' }, h('h2', { class: 'hub-title' }, ic('layers'), i18n('내 테마')), local);
+  wrap.append(myThemes, hub.box);
+
   const render = () => {
-    wrap.innerHTML = '';
+    hubFxDestroyAll();
+    local.innerHTML = '';
     const all = new Map(S.catalog.themes.map(t => [t.themeId, t])); for (const t of P().themes || []) all.set(t.themeId, t);
     const usedOn = id => P().pages.filter(p => p.themeId === id).length;
     const grid = h('div', { class: 'grid g2' });
@@ -499,7 +782,7 @@ async function ThemesView(root, scope) {
       const c = h('div', { class: 'card hover', style: { '--i': i } }, h('div', { class: 'row between' }, h('h3', null, ic('palette'), t.name), h('span', { class: 'chip' + (usedOn(id) ? ' accent' : '') }, usedOn(id) ? i18n('{1}개 페이지 사용 중', { 1: usedOn(id) }) : builtin ? i18n('기본 제공') : i18n('사용자 테마'))),
         themePreview(t),
         h('div', { class: 'row between' }, h('div', { class: 'swatches' }, [k.background, k.surface, k.accent, k.text, k.success, k.warning, k.danger].map(cv => h('i', { style: { background: cv }, title: cv }))),
-          h('span', { class: 'dim tiny' }, `radius ${k.radius} · ${t.motion.pageTransition} ${t.motion.durationMs}ms${k.glow ? ' · glow' : ''}${k.rgb ? ' · RGB' : ''}`)),
+          h('span', { class: 'dim tiny' }, `radius ${k.radius} · ${(t.motion || {}).pageTransition || 'slide'} ${(t.motion || {}).durationMs || 220}ms${k.glow ? ' · glow' : ''}${k.rgb ? ' · RGB' : ''}`)),
         h('div', { class: 'row', style: { marginTop: '12px' } },
           btn(i18n('현재 페이지에 적용'), () => { const pid = doc.pageId; doc.mutate(i18n('테마 적용'), p => p.pages.find(x => x.pageId === pid).themeId = id); toast(i18n('\'{1}\'에 {2} 적용', { 1: doc.page?.name, 2: t.name }), 'ok'); }, { cls: 'sm primary' }),
           btn(i18n('모든 페이지'), () => doc.mutate(i18n('전체 테마'), p => p.pages.forEach(x => x.themeId = id)), { cls: 'sm' }),
@@ -523,10 +806,18 @@ async function ThemesView(root, scope) {
       grid.append(c);
     });
     grid.className = 'grid g2 stagger';
-    wrap.append(grid);
+    local.append(grid);
   };
+
+  const onHubChanged = () => { hubState.at = 0; render(); hub.paint(); };
+  document.addEventListener('traydeck:hub-changed', onHubChanged);
+  scope.add(() => { document.removeEventListener('traydeck:hub-changed', onHubChanged); hubFxDestroyAll(); });
+
   scope.onDoc(() => keepFocus(root, render)); render();
+  hub.paint();
+  hubFetch(false).then(() => { if (scope.alive) hub.paint(); });
 }
+
 
 // ════════════════════════ AMBIENT ════════════════════════
 async function AmbientView(root, scope) {

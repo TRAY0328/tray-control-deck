@@ -1,4 +1,4 @@
-# TRAY Control Deck — User Manual (v1.1.0)
+# TRAY Control Deck — User Manual (v1.2.0)
 
 TRAY Control Deck turns a Windows PC into a controller and live monitor for an Android tablet. Use the tablet like a Stream Deck: tap tiles to run apps, hotkeys, macros, media and power actions, and watch CPU/GPU/memory sensors on the same screen.
 
@@ -64,6 +64,31 @@ Check that a tile is really wired to an action from the action line under the ti
 - **Play on the tablet**: Studio → Media → *Import file* (MP4, etc.) → *Tablet video tile* → Apply. The file is hash-verified, stored on the tablet and **plays offline**. H.264/AAC MP4 is recommended. If the format cannot be decoded, the tablet shows an explicit error and a fallback frame.
 - **Play on the PC**: Media → *Create PC playback tile* → choose the source file. Fullscreen, playback speed and monitor selection work when VLC is installed; select “VLC” in the action properties.
 - **YouTube/Spotify**: the default YouTube/Spotify tiles open the official page/app. Control media that is already playing with the play/pause/next/previous/seek tiles on the MEDIA page (only when the app exposes Windows media controls through GSMTC). Opening a URL is never reported as “playback started”.
+
+## F-1. Themes and the online theme hub (v1.2.0)
+
+1. **Studio → Themes** applies a theme per page. 36 themes ship built in, and every theme can be duplicated and edited
+   (colours, radius, motion, background effect, tile surface).
+2. **Online theme hub** (top of the Themes screen) lists the store from
+   <https://tray-control-deck.pages.dev/themes>:
+   - **Preview** shows the real animated background and four sample tiles before anything is downloaded.
+   - **Download & apply** fetches the theme, adds it to the draft and applies it to the current page — the tablet
+     follows immediately. A theme you already have shows an **Installed** badge and the button becomes **Apply to page**
+     (no download).
+   - The search box matches name, author, tag and description; the **Official / Community** switch and the **Effect**
+     dropdown narrow the list. Filtering is local, so typing never waits for the network.
+   - The list is cached for 10 minutes (↻ refreshes). Without a connection the last list stays visible and is marked
+     *Offline*.
+3. **Import a theme pack** takes a `.traytheme` file. It is validated (hashes, paths, zip-bomb limits) and lands in the
+   draft — nothing changes on the tablet until you apply.
+4. The hub address can be changed in the gear dialog (https only); the default is
+   `https://tray-control-deck.pages.dev`. For website development set `TRAYDECK_THEME_HUB_URL=http://localhost:8788`.
+
+## F-2. Changing the language (한국어 ↔ English)
+
+- **Studio:** the `EN` / `한국어` button in the top-right corner, or Settings → language.
+- **Tablet / phone app:** Settings → **Language** (`System` / `한국어` / `English`).
+- The choice is remembered, and the tray menu, dialogs and device text follow the same language.
 
 ## G. Start at sign-in, ambient screen, Wake-on-LAN
 

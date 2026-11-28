@@ -39,7 +39,6 @@ export default {
   '\'{1}\' 페이지를 삭제할까요?\n\n포함된 타일: {2}개\n이 페이지를 참조하는 동작/규칙: {3}개 (홈으로 이동하도록 바뀝니다)': 'Delete the \'{1}\' page?\n\nTiles on it: {2}\nActions and rules pointing at it: {3} (they change to going home)',
   '홈 페이지 지정': 'Set as home page',
   '새 버튼': 'New button',
-  '볼륨': 'Volume',
   '방향키': 'Arrow keys',
   'PC 오디오': 'PC audio',
   '영상 타일': 'Video tile',

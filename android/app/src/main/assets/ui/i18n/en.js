@@ -33,7 +33,7 @@ export default {
   '<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p>{1}</p><span style="color:var(--dim);font-size:13px;margin-top:6px">{2}</span></div><div class="actions"><button class="btn primary" id="wRetry"></button><button class="btn ghost" id="wDiag"></button></div>': '<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p>{1}</p><span style="color:var(--dim);font-size:13px;margin-top:6px">{2}</span></div>',
   '다시 연결': 'Reconnect',
   '연결 진단': 'Diagnose connection',
-  '<div class="ico">{1}</div>{2}<div class="badge-off">{3}</div>': '<div class="ico">{1}</div>{2}<div class="badge-off">{3}</div>',
+  '<div class="ico tdi">{1}</div>{2}<div class="badge-off">{3}</div>': '<div class="ico tdi">{1}</div>{2}<div class="badge-off">{3}</div>',
   'PC와 연결되어 있지 않아 실행하지 않았습니다 (명령은 저장되지 않습니다)': 'Not connected to the PC, so nothing was run (no command is queued)',
   'PC를 {1}초 후 종료합니다. 저장하지 않은 문서가 있으면 Windows가 막을 수 있으며 \'종료 취소\'로 취소할 수 있습니다.': 'The PC shuts down in {1} seconds. Unsaved documents may make Windows block it, and \'Cancel shutdown\' stops it.',
   'PC를 {1}초 후 재부팅합니다. \'종료 취소\'로 취소할 수 있습니다.': 'The PC restarts in {1} seconds. \'Cancel shutdown\' stops it.',

@@ -43,6 +43,8 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     public BackupStore BackupRecords { get; }
     public AppCatalogStore AppCatalog { get; }
     public BackupService Backups { get; }
+    /// <summary>Online theme hub (the website's /api/themes). Engine-side network on purpose: the Studio page has none.</summary>
+    public ThemeHub Hub { get; }
     public HostIdentity Identity { get; }
     public PairingService Pairing { get; }
     public DeviceAuthenticator Auth { get; }
@@ -90,6 +92,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         BackupRecords = new BackupStore(Db);
         AppCatalog = new AppCatalogStore(Db);
         Backups = new BackupService(Db, BackupRecords, Profiles, Assets, Settings.Get("backup.dir", Path.Combine(options.DataRoot, "backups")), Log);
+        Hub = new ThemeHub(Path.Combine(options.DataRoot, "cache"));
         Identity = HostIdentity.LoadOrCreate(Path.Combine(options.DataRoot, "security"), platform.Secrets, c => Log.Info("security", c));
         Pairing = new PairingService(Identity, Devices, Audit);
         Auth = new DeviceAuthenticator(Identity, Devices);
@@ -198,6 +201,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         {
             var p = DefaultProfileFactory.Create();
             p.ProfileId = pid;
+            BuiltinThemes.EmbedUsed(p);
             Profiles.SaveDraft(p);
             Profiles.Commit(p, "초기 기본 프로필");
             Audit.Add("profile", "DEFAULT_PROFILE_CREATED", "info", pid);
@@ -226,6 +230,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     /// <summary>Validate → atomic revision commit → switch active → broadcast manifest. Previous revision kept on failure.</summary>
     public (bool ok, long revision, List<ValidationIssue> issues) Apply(Profile draft, string? note = null)
     {
+        BuiltinThemes.EmbedUsed(draft);
         var issues = ProfileValidator.Validate(draft, Assets.Exists);
         if (issues.Any(i => i.Severity == "error")) return (false, _active.Revision, issues);
         var (rev, _, _) = Profiles.Commit(draft, note);

@@ -66,6 +66,10 @@
     <string name="wol_sent">Magic packet sent (%1$s) — waiting for the boot to be confirmed</string>
 
     <!-- device info sheet -->
+    <!-- form factor (device info sheet) -->
+    <string name="form_phone">phone</string>
+    <string name="form_tablet">tablet</string>
+    <string name="info_app_form">%1$s · %2$s · protocol v1</string>
     <string name="info_protocol">%1$s · protocol v1</string>
     <string name="info_display">%1$d×%2$d · %3$ddpi · %4$sHz (value reported by the system)</string>
     <string name="info_cache">%1$d MiB used · %2$d MiB free</string>

@@ -124,5 +124,47 @@ public static class L10n
         ["규칙의 매크로가 없습니다"] = "The rule points at no macro",
         ["잘못된 자산 해시"] = "Invalid asset hash",
         ["자산 파일이 저장소에 없습니다"] = "The asset file is not in the store",
+
+        // ── theme packs (.traytheme import/export) ──
+        ["테마팩 파일 수 상한 초과"] = "Too many files in the theme pack",
+        ["허용되지 않는 경로: {0}"] = "Path not allowed: {0}",
+        ["심볼릭 링크는 허용되지 않습니다"] = "Symbolic links are not allowed",
+        ["테마팩 총 크기 상한(3 GiB) 초과"] = "The theme pack is over the 3 GiB limit",
+        ["비정상 압축률 (압축 폭탄 의심): {0}"] = "Abnormal compression ratio (possible zip bomb): {0}",
+        ["테마는 팩당 최대 {0}개"] = "At most {0} themes per pack",
+        ["자산 크기 상한 초과: {0}"] = "Asset over the size limit: {0}",
+        ["미리보기 이미지가 너무 큽니다"] = "The preview image is too large",
+        ["테마팩에 허용되지 않는 항목: {0}"] = "Entry not allowed in a theme pack: {0}",
+        ["pack.json이 없습니다 — .traytheme 파일이 아닙니다"] = "pack.json is missing — this is not a .traytheme file",
+        ["테마(themes/*.json)가 없습니다"] = "The pack has no themes (themes/*.json)",
+        ["pack.json 형식 오류"] = "pack.json is malformed",
+        ["pack.json format이 traytheme이 아닙니다"] = "pack.json does not declare format traytheme",
+        ["지원하지 않는 테마팩 버전 (이 앱은 1)"] = "Unsupported theme pack version (this app reads version 1)",
+        ["테마 JSON 형식 오류: {0}"] = "Theme JSON is malformed: {0}",
+        ["테마 JSON 형식 오류"] = "Theme JSON is malformed",
+        ["팩에도 저장소에도 없는 자산 {0}"] = "Asset {0} is in neither the pack nor the store",
+        ["테마 검증 실패:\n{0}"] = "Theme validation failed:\n{0}",
+        ["자산 해시 불일치 (손상된 테마팩): {0}"] = "Asset hash mismatch (damaged theme pack): {0}",
+        ["테마 1~{0}개를 선택하세요"] = "Select 1–{0} themes",
+        ["테마팩에 넣을 수 없는 자산 형식: {0}"] = "Asset type that cannot go in a theme pack: {0}",
+        ["항목 크기 상한 초과"] = "Entry over the size limit",
+
+        // ── online theme hub (ThemeHub) ──
+        ["테마 허브 주소가 올바르지 않습니다: {0}"] = "That theme hub address is not valid: {0}",
+        ["테마 허브는 https 주소만 사용할 수 있습니다 (개발용 localhost 예외)"] =
+            "The theme hub must use https (plain http is allowed only for a localhost hub during development)",
+        ["테마 허브가 HTTP {0}로 응답했습니다"] = "The theme hub answered HTTP {0}",
+        ["테마 허브 응답이 JSON이 아닙니다"] = "The theme hub did not return JSON",
+        ["테마 허브 응답이 비어 있습니다"] = "The theme hub returned an empty response",
+        ["테마 허브에서 '{0}' 테마를 찾을 수 없습니다"] = "The theme hub has no theme '{0}'",
+        ["테마 파일 해시가 목록과 다릅니다 (손상되었거나 교체됨)"] =
+            "The theme file hash differs from the list (damaged or replaced)",
+        ["테마 파일을 받지 못했습니다 (HTTP {0})"] = "The theme file could not be downloaded (HTTP {0})",
+        ["이 테마에는 내려받을 파일이 없습니다"] = "This theme has no file to download",
+        ["테마 허브 응답이 너무 큽니다 (상한 {0})"] = "The theme hub response is too large (limit {0})",
+        ["테마 파일이 너무 큽니다 (상한 {0})"] = "The theme file is too large (limit {0})",
+        ["테마 허브가 너무 많이 리다이렉트합니다"] = "The theme hub redirects too many times",
+        ["테마 허브 응답이 없습니다 (시간 초과)"] = "The theme hub did not answer (timed out)",
+        ["테마 허브에 연결하지 못했습니다: {0}"] = "Could not reach the theme hub: {0}",
     };
 }

@@ -1,4 +1,217 @@
-# 기여 안내 (Contributing)
+# Contributing to TRAY Control Deck
+
+Thanks for taking the time to help. This page covers the development environment, repository rules, how to change the
+protocol schema, the PR checklist, and how to contribute **themes** and **translations**.
+
+- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Security problems: use the private path in [SECURITY.md](SECURITY.md), never a public issue.
+- Licence: contributions are accepted under the [MIT License](LICENSE) (inbound = outbound).
+
+---
+
+## 1. What you can contribute
+
+| Kind | How |
+|---|---|
+| Bug report | [Bug report](.github/ISSUE_TEMPLATE/bug_report.yml) — include build SHA-256, OS/device, steps, log |
+| Feature request | [Feature request](.github/ISSUE_TEMPLATE/feature_request.yml) — describe the problem and alternatives first |
+| Real-device verification | Add results and evidence for T001–T095 from [evidence/TEST_REPORT.md](evidence/TEST_REPORT.md) in a PR |
+| Code | Core, Windows, Android, Studio, installer — follow the rules below |
+| Themes | A theme JSON (format v2) + screenshots + contrast check ([section 8](#8-theme-contributions)), or a `.traytheme` pack |
+| Translation | Korean/English UI strings, `docs/README_EN.md`, error text ([section 9](#9-translation-contributions)) |
+| Documentation | Typos, unclear steps, missing troubleshooting — only what you actually reproduced |
+
+**Not welcome:** marking an unverified feature "complete", invented numbers/reviews/download counts, a LAN endpoint that
+runs arbitrary shell strings, bypassing UAC or the lock screen, adding an outside server/account/cloud sync, or making
+tests pass by disabling them.
+
+## 2. Development environment
+
+| Tool | Version | Note |
+|---|---|---|
+| .NET SDK | **10.0.x** (verified with 10.0.404) | self-contained publish on runtime 10.0.15 |
+| JDK | **17+** (verified with OpenJDK 21) | Gradle 8.14.3 |
+| Android SDK | platform **36**, build-tools **36.0.0** | minSdk 29, targetSdk 36 |
+| NSIS | **3** (`makensis`) | Windows installer |
+| PowerShell | 7 recommended | Windows scripts |
+| Node.js | 20+ (verified with 22) | only for `verify-i18n.py`'s JS checks, `i18n-smoke.mjs`, `hub-render-check.mjs` |
+| Python | 3.10+ | `scripts/verify-i18n.py`, `scripts/sync-theme-runtime.py` (no other toolchain needed) |
+
+Windows apps can be built on Linux (`EnableWindowsTargeting` is on). Android emulators do not run without KVM, so UI
+changes are checked on a real device or with the Chromium preview scripts.
+
+### First build
+
+```bash
+git clone https://github.com/traydev0328/tray-control-deck.git
+cd tray-control-deck
+
+# Everything: tests → Windows publish → NSIS → Android test/lint/APK → interop → SHA256SUMS
+scripts/build-all.sh
+
+# Fast loop
+dotnet test windows/TrayControlDeck.sln -c Release
+scripts/interop-test.sh
+( cd android && ./gradlew :app:testDebugUnitTest :app:lintRelease )
+python3 scripts/verify-i18n.py
+python3 scripts/sync-theme-runtime.py --check
+node scripts/hub-render-check.mjs
+```
+
+```powershell
+# Windows
+.\scripts\test-all.ps1
+.\scripts\build-windows.ps1 -Configuration Release -Runtime win-x64
+.\scripts\build-android.ps1
+.\scripts\package.ps1
+.\scripts\verify-release.ps1
+```
+
+### UI preview without a device
+
+```bash
+node windows/ui-preview/shoot.js      # Studio screens with mock data (Chromium)
+node android/ui-preview/shoot.js      # player screens with mock data
+node scripts/i18n-smoke.mjs           # both i18n runtimes and dictionaries
+node scripts/hub-render-check.mjs     # Themes screen: hub cards, search, filters, installed badge
+```
+
+## 3. Repository boundaries and design rules
+
+- `TrayDeck.Core` is cross-platform (net10.0) and must not reference Windows-only APIs. Anything OS-specific goes
+  behind `IPlatform` in `TrayDeck.Platform.Windows`.
+- The Studio page has **no network**. All engine work goes through the WebView host bridge → named pipe. A feature
+  that needs the internet (for example the theme hub) is implemented in the engine.
+- The engine never executes arbitrary strings from the LAN: a tablet sends a tile id and a gesture, nothing else.
+- The engine keeps `asInvoker`; no UAC/UIPI/lock-screen bypass, ever.
+- New UI text is added as Korean source strings wrapped in `i18n('…')` (Studio/player) or `L10n.T("…")` (C#) and must
+  come with English text — `verify-i18n.py` fails otherwise.
+- Built-in themes are data, not code: add `themes/builtin/<n>-<id>.json`, then run
+  `python3 scripts/sync-theme-runtime.py` so both apps bundle it.
+
+## 4. Protocol schema changes
+
+1. Change `protocol/*.schema.json` and add/adjust a fixture in `protocol/fixtures/`.
+2. Update both the .NET tests (`windows/tests/TrayDeck.Tests`) and the Kotlin tests (`android/app/src/test`); they
+   must parse the same fixture.
+3. Keep protocol version `1` for compatible additions; a breaking change needs an ADR in `CHANGELOG.md` and a new
+   `protocolVersion`.
+4. Update `docs/protocol.md` in the same PR.
+
+## 5. Branches and commits
+
+- Branch from `main`: `feat/<short>`, `fix/<short>`, `docs/<short>`, `theme/<id>`, `i18n/<scope>`.
+- Commit messages follow Conventional Commits: `feat(studio): theme hub search`, `fix(engine): keep hub cache on
+  timeout`, `docs(readme): english main`.
+- One concern per commit; do not mix formatting-only changes with behaviour changes.
+
+## 6. Code style
+
+- C#: file-scoped namespaces, nullable enabled, `dotnet format` clean, no new warnings.
+- JS: ES modules, no bundler, no dependency for the Studio/player UI; text through `i18n()`; no network from the page.
+- Kotlin: ktlint-compatible formatting, no new dependencies without a licence note.
+- Keep comments about *why*, not *what*; do not restate a loop in a comment.
+
+## 7. Tests and verification
+
+Run before a PR:
+
+```bash
+dotnet test windows/TrayControlDeck.sln -c Release
+( cd android && ./gradlew :app:testDebugUnitTest :app:lintRelease )
+scripts/interop-test.sh
+python3 scripts/verify-i18n.py
+python3 scripts/sync-theme-runtime.py --check
+node scripts/hub-render-check.mjs
+```
+
+- Add a test for new behaviour. If a test is genuinely impossible, say why in the PR and leave a fixture or a manual
+  procedure instead.
+- Code that cannot run here (Windows APIs) still needs compile verification **and** a device checklist entry. Never
+  write PASS for something you did not run.
+- UI changes: Chromium preview with zero JS errors, plus a screenshot if possible.
+- Performance numbers need the environment (CPU, OS, network). Loopback RTT is not LAN performance.
+
+## 8. Theme contributions
+
+Themes are `themes/builtin/*.json` files (format v2, schema in `themes/schema/theme.schema.json`) — or a
+`.traytheme` pack for the store. See [themes/README.md](themes/README.md) for every field and effect name.
+
+```jsonc
+{
+  "themeId": "my-theme",
+  "name": "MY THEME",
+  "tokens": { "background": "#0B1020", "surface": "#141B2E", "surfaceAlt": "#1D2740",
+              "text": "#F2F5FA", "textDim": "#98A3B8", "accent": "#4F7EFF",
+              "success": "#3CCB7F", "warning": "#F5B23C", "danger": "#F2545B",
+              "radius": 18, "spacing": 10, "shadow": 2, "glow": false, "fontScale": 1, "light": false },
+  "motion": { "pageTransition": "slide", "durationMs": 220, "press": "ripple" },
+  "fx":     { "background": "aurora", "intensity": 0.6, "speed": 1.0, "overlay": "none" },
+  "tile":   { "surface": "glass", "shape": "rounded", "border": 1, "iconStyle": "tint", "blur": 14 }
+}
+```
+
+Checklist:
+
+- [ ] `text`/`textDim` contrast on `background`/`surface` is **WCAG AA (4.5:1)** or better
+- [ ] white text on `accent` is 4.5:1 or better (buttons)
+- [ ] `light: true` is used for light themes, and night brightness/contrast are not inverted
+- [ ] `rgb`/`glow` never flicker (no more than 3 changes per second)
+- [ ] the theme loads in the Themes screen without validation errors, and the `.traytheme` round trip works
+- [ ] two screenshots (tablet landscape, phone portrait) plus the contrast numbers in the PR
+- [ ] no third-party logos, characters or paid fonts
+
+## 9. Translation contributions
+
+- **Documents:** `docs/README_KO.md` and `docs/README_EN.md` keep the same section order; change both in one PR.
+- **App strings:** add the Korean source string, then run `python3 scripts/sync-lang.py` and
+  `python3 scripts/build-lang.py`; `verify-i18n.py` must report 0 failures. English lives in
+  `scripts/lang-en.by-key.json` (hand-kept, key → English).
+- **Android resources:** `values/` is English, `values-ko/` Korean; `values-en/` repeats the English default so a
+  translator sees the pair. Keys and `%1$s`-style placeholders must match.
+- Identifiers, command names, paths and error codes are not translated — only their descriptions.
+- Tone: short and exact. Words like "perfect", "always" or "100%" only with evidence.
+- After translating, check the screen at 360 px width for clipping.
+
+## 10. PR checklist
+
+Copy this into the PR body:
+
+- [ ] One paragraph on the purpose and the user impact
+- [ ] Linked issue (`Closes #…`)
+- [ ] `dotnet test` passing
+- [ ] Android unit tests passing, lint errors 0
+- [ ] `scripts/interop-test.sh` → `INTEROP OK`
+- [ ] `python3 scripts/verify-i18n.py` → 0 failures (if any UI text changed)
+- [ ] Protocol schema change → fixture, both test suites and an ADR updated
+- [ ] Test added for new behaviour, or the reason it could not be plus a manual procedure
+- [ ] UI change → Chromium preview with 0 JS errors + screenshot
+- [ ] No secrets, tokens or personal data in code, logs or screenshots
+- [ ] Nothing unverified is described as PASS/complete
+- [ ] `docs/KNOWN_LIMITATIONS.md` / `CHANGELOG.md` updated where relevant
+- [ ] No licence problem (new dependency: record licence and why the version is pinned)
+
+## 11. Releases and the signing key
+
+- Release signing needs `signing/keystore.properties` + `signing/tray-release.jks`. **Never commit them.**
+- Do not create a new key to work around a missing one — ask the owner. A different key cannot update an existing
+  install.
+- Never print keys or passwords, not even in a log.
+- Every release produces `dist/SHA256SUMS.txt` and is published with the tests that were actually run.
+
+## 12. Contact
+
+- Questions and bugs: GitHub Issues
+- Security: [SECURITY.md](SECURITY.md) (private)
+- Code of conduct violations: contact the repository owner privately.
+
+---
+
+## 한국어 안내 (Korean)
+
+아래는 같은 내용의 한국어 원문입니다. 영어 본문과 충돌하면 영어 본문이 기준입니다.
+
+# 기여 안내
 
 TRAY Control Deck에 관심을 가져 주셔서 고맙습니다. 이 문서는 **개발 환경, 브랜치·커밋 규칙, 프로토콜 스키마 변경 절차, PR 체크리스트, 테마·번역 기여 방법**을 정리합니다.
 

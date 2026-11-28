@@ -499,3 +499,33 @@ details.adv[open] { padding-bottom: 10px; }
 .lang-btn { font-weight: 700; letter-spacing: .04em; min-width: 46px; justify-content: center; color: var(--dim); }
 .lang-btn:hover { color: var(--text); }
 [lang=en] .lang-btn { min-width: 58px; }
+
+/* ── online theme hub (Themes view) ───────────────────────────────────────────── */
+.hub, .hub-mine { margin-top: 26px; }
+.hub-title { display: flex; align-items: center; gap: 9px; font-size: 17px; margin: 0 0 4px; }
+.hub-title svg { width: 18px; height: 18px; color: var(--accent); }
+.hub-mine .hub-title { margin-bottom: 12px; }
+.hub-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 8px; padding: 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.hub-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.hub-filters .hub-search { width: 280px; min-width: 180px; }
+.hub-filters .seg { flex: 0 0 auto; }
+.hub-filters select.inp { width: auto; min-width: 130px; }
+.hub-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 2px 12px; min-height: 18px; }
+.hub-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.hub-card { position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 0; gap: 10px; min-height: 258px; transition: transform .45s var(--spring), border-color .3s, box-shadow .4s; }
+.hub-card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--accent) 34%, var(--line)); box-shadow: 0 24px 46px -30px var(--accent); }
+.hub-card h3 { font-size: 15px; margin: 0; }
+.hub-fx { position: relative; height: 104px; margin: 0; overflow: hidden; isolation: isolate; }
+.hub-fx .tdfx-canvas { opacity: .95; }
+.hub-head { padding: 12px 14px 0; display: flex; flex-direction: column; gap: 4px; }
+.hub-card .row, .hub-card > .row { padding: 0 14px; }
+.hub-card > .row:last-child { padding: 10px 14px 14px; }
+.hub-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 0 14px; padding: 8px; border-radius: 13px; min-height: 62px; }
+.hub-tiles.big { min-height: 104px; grid-template-rows: 84px; margin: 10px 0 0; }
+.hub-tiles i { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-style: normal; font-size: 11px; overflow: hidden; }
+.hub-tiles i svg { width: 19px; height: 19px; opacity: .92; }
+.hub-tiles.big i svg { width: 26px; height: 26px; }
+.hub-tiles i span { font-weight: 700; letter-spacing: .02em; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hub-big { position: relative; height: 190px; border-radius: 18px; overflow: hidden; isolation: isolate; background: #0b0f18; }
+.hub-card .swatches, .hub-big + .hub-tiles { margin-top: 10px; }
+@media (max-width: 1100px) { .hub-grid { grid-template-columns: 1fr; } .hub-filters .hub-search { width: 100%; } }
