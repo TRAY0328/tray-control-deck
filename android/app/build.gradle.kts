@@ -21,8 +21,8 @@ android {
         applicationId = "com.tray.controldeck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7          // 1.5.0 shipped code 6; the update path needs a higher code to install over it
-        versionName = "1.6.0"
+        versionCode = 8          // 1.6.0 shipped code 7; the update path needs a higher code to install over it
+        versionName = "1.6.1"
 
         // English edition: -PtrayDefaultLang=en builds the same package/versionCode with English as the
         // default UI language (the in-app language picker still switches to Korean/Japanese/Chinese).
