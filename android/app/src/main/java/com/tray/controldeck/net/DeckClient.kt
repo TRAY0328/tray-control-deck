@@ -1,9 +1,5 @@
 package com.tray.controldeck.net
 
-import androidx.annotation.StringRes
-import com.tray.controldeck.L10n
-import com.tray.controldeck.R
-
 import com.tray.controldeck.data.AssetCache
 import com.tray.controldeck.data.CredentialStore
 import com.tray.controldeck.data.HostRecord
@@ -59,17 +55,32 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLHandshakeException
+import com.tray.controldeck.protocol.Ui
 
-enum class LinkState(@param:StringRes val label: Int, val canControl: Boolean = false) {
-    UNPAIRED(R.string.link_unpaired), DISCOVERING(R.string.link_discovering), CONNECTING(R.string.link_connecting),
-    AUTHENTICATING(R.string.link_authenticating), SYNCING(R.string.link_syncing, true), ONLINE(R.string.link_online, true),
-    DEGRADED(R.string.link_degraded, true), RECONNECTING(R.string.link_reconnecting), OFFLINE(R.string.link_offline),
-    REVOKED(R.string.link_revoked), VERSION_MISMATCH(R.string.link_version_mismatch), PERMISSION_DENIED(R.string.link_permission_denied),
-    HOST_KEY_CHANGED(R.string.link_host_key_changed);
-
-    /** Current-language label for this state. */
-    fun text(): String = L10n.str(label)
+enum class LinkState(val ko: String, val canControl: Boolean = false) {
+    UNPAIRED(Ui.t("페어링 필요")), DISCOVERING(Ui.t("PC 찾는 중")), CONNECTING(Ui.t("연결 중")), AUTHENTICATING(Ui.t("인증 중")),
+    SYNCING(Ui.t("동기화 중"), true), ONLINE(Ui.t("연결됨"), true), DEGRADED(Ui.t("연결 불안정"), true), RECONNECTING(Ui.t("재연결 중")), OFFLINE(Ui.t("오프라인")),
+    REVOKED(Ui.t("연결 해제됨")), VERSION_MISMATCH(Ui.t("버전 불일치")), PERMISSION_DENIED(Ui.t("권한 필요")), HOST_KEY_CHANGED(Ui.t("보안 키 변경됨"))
 }
+
+/** Status labels in the app's languages; the deck UI draws its own, diagnostics and notifications use these. */
+private val LINK_LABELS: Map<String, Map<String, String>> = mapOf(
+    "UNPAIRED" to mapOf("ko" to Ui.t("페어링 필요"), "en" to "Pairing required", "ja" to "ペアリングが必要", "zh-CN" to "需要配对"),
+    "DISCOVERING" to mapOf("ko" to Ui.t("PC 찾는 중"), "en" to "Looking for the PC", "ja" to "PC を検索中", "zh-CN" to "正在查找电脑"),
+    "CONNECTING" to mapOf("ko" to Ui.t("연결 중"), "en" to "Connecting", "ja" to "接続中", "zh-CN" to "正在连接"),
+    "AUTHENTICATING" to mapOf("ko" to Ui.t("인증 중"), "en" to "Authenticating", "ja" to "認証中", "zh-CN" to "正在认证"),
+    "SYNCING" to mapOf("ko" to Ui.t("동기화 중"), "en" to "Syncing", "ja" to "同期中", "zh-CN" to "正在同步"),
+    "ONLINE" to mapOf("ko" to Ui.t("연결됨"), "en" to "Connected", "ja" to "接続中", "zh-CN" to "已连接"),
+    "DEGRADED" to mapOf("ko" to Ui.t("연결 불안정"), "en" to "Connection unstable", "ja" to "接続不安定", "zh-CN" to "连接不稳定"),
+    "RECONNECTING" to mapOf("ko" to Ui.t("재연결 중"), "en" to "Reconnecting", "ja" to "再接続中", "zh-CN" to "正在重新连接"),
+    "OFFLINE" to mapOf("ko" to Ui.t("오프라인"), "en" to "Offline", "ja" to "オフライン", "zh-CN" to "离线"),
+    "REVOKED" to mapOf("ko" to Ui.t("연결 해제됨"), "en" to "Unpaired", "ja" to "接続解除", "zh-CN" to "已解除连接"),
+    "VERSION_MISMATCH" to mapOf("ko" to Ui.t("버전 불일치"), "en" to "Version mismatch", "ja" to "バージョン不一致", "zh-CN" to "版本不匹配"),
+    "PERMISSION_DENIED" to mapOf("ko" to Ui.t("권한 필요"), "en" to "Permission required", "ja" to "権限が必要", "zh-CN" to "需要权限"),
+    "HOST_KEY_CHANGED" to mapOf("ko" to Ui.t("보안 키 변경됨"), "en" to "Security key changed", "ja" to "セキュリティキー変更", "zh-CN" to "安全密钥已变更"),
+)
+fun LinkState.label(lang: String = com.tray.controldeck.protocol.ErrorText.lang()): String =
+    LINK_LABELS[name]?.get(lang) ?: LINK_LABELS[name]?.get("en") ?: ko
 
 data class LinkError(val code: String, val message: String, val hint: String? = null)
 data class SyncProgress(val phase: String, val received: Long, val total: Long)
@@ -113,6 +124,8 @@ class DeckClient(
     val appState = MutableStateFlow<JsonObject?>(null)
     val mediaState = MutableStateFlow<JsonObject?>(null)
     val spectrum = MutableStateFlow<FloatArray?>(null)
+    /** Non-null when the connected PC has a newer APK cached for this app (update.offer). */
+    val pcUpdate = MutableStateFlow<JsonObject?>(null)
     val automation = MutableStateFlow<JsonObject?>(null)
     val controlReadback = MutableStateFlow<Map<String, Double>>(emptyMap())
     val tileRuns = MutableStateFlow<Map<String, TileRun>>(emptyMap())
@@ -134,7 +147,7 @@ class DeckClient(
     private var sessionId: String? = null
     private val pendingRequests = ConcurrentHashMap<String, String>() // requestId → tileId
     private val controlSeq = ConcurrentHashMap<String, AtomicLong>()
-    @Volatile private var subscription: Pair<Set<String>, Boolean> = emptySet<String>() to false
+    @Volatile private var subscription: Triple<Set<String>, Boolean, Boolean> = Triple(emptySet(), false, false)
     @Volatile private var deviceState: JsonObject? = null
     @Volatile private var lastInbound = System.currentTimeMillis()
     private val backoff = Backoff()
@@ -149,7 +162,7 @@ class DeckClient(
         val deviceId = creds.load()?.deviceId ?: UUID.randomUUID().toString()
         var lastErr = PairResult(false, "NETWORK_UNREACHABLE", ErrorText.of("NETWORK_UNREACHABLE"))
         for (addr in qr.addresses.ifEmpty { listOf() }) {
-            onStatus(L10n.str(R.string.pair_connecting, addr))
+            onStatus(Ui.f("{p0} 에 연결 중…", "p0" to addr))
             val r = claimAndWait(client, addr, qr.port, jsonOf("pairingId" to qr.pairingId, "nonce" to qr.nonce, "deviceId" to deviceId, "deviceName" to device.name, "model" to device.model), qr.spkiSha256, deviceId, onStatus)
             if (r.ok || r.code != "NETWORK_UNREACHABLE") return@withContext r
             lastErr = r
@@ -163,7 +176,7 @@ class DeckClient(
         val client = PinnedTrustManager.client(tm)
         try { client.newCall(Request.Builder().url("https://$address:$port/v1/capabilities").build()).execute().use { } }
         catch (e: Exception) { return@withContext classify(e) }
-        val pin = tm.observedPin ?: return@withContext PairResult(false, "HOST_KEY_CHANGED", L10n.str(R.string.pair_fingerprint_mismatch))
+        val pin = tm.observedPin ?: return@withContext PairResult(false, "HOST_KEY_CHANGED", Ui.t("보안 지문이 일치하지 않습니다"))
         val pinned = PinnedTrustManager.client(PinnedTrustManager(pin))
         val deviceId = creds.load()?.deviceId ?: UUID.randomUUID().toString()
         claimAndWait(pinned, address, port, jsonOf("shortCode" to code, "deviceId" to deviceId, "deviceName" to device.name, "model" to device.model), pin, deviceId, onStatus)
@@ -175,14 +188,14 @@ class DeckClient(
         if (claim.str("status") != "PENDING") return PairResult(false, claim.str("code"), claim.str("message") ?: ErrorText.of(claim.str("code")))
         val claimId = claim.str("claimId")!!; val secret = claim.str("claimSecret")!!
         val hostId = claim.str("hostId") ?: ""; val hostName = claim.str("hostName") ?: "PC"
-        onStatus(L10n.str(R.string.pair_approve, hostName))
+        onStatus(Ui.f("PC 화면에서 '{p0}' 연결 요청을 승인해 주세요", "p0" to hostName))
         val deadline = System.currentTimeMillis() + 180_000
         while (System.currentTimeMillis() < deadline) {
             delay(1000)
             val st = try { postJson(client, "$base/v1/pair/status", jsonOf("claimId" to claimId, "claimSecret" to secret)) } catch (e: Exception) { continue }
             when (st.str("status")) {
                 "APPROVED" -> {
-                    val token = st.str("deviceToken") ?: return PairResult(false, "PAIRING_INVALID", L10n.str(R.string.pair_no_token))
+                    val token = st.str("deviceToken") ?: return PairResult(false, "PAIRING_INVALID", Ui.t("토큰 없음"))
                     val wol = st.obj("wol")?.let { w -> w.str("mac")?.let { WolInfo(it, w.str("broadcast"), w.str("ip"), w.str("adapter"), w.long("port")?.toInt() ?: 9) } }
                     profiles.clear()
                     _profile.value = null
@@ -196,7 +209,7 @@ class DeckClient(
                 "UNKNOWN", "EXPIRED" -> return PairResult(false, "PAIRING_EXPIRED", ErrorText.of("PAIRING_EXPIRED"))
             }
         }
-        return PairResult(false, "PAIRING_EXPIRED", L10n.str(R.string.pair_timeout))
+        return PairResult(false, "PAIRING_EXPIRED", Ui.t("승인 대기 시간이 초과되었습니다"))
     }
 
     private fun postJson(client: OkHttpClient, url: String, body: JsonObject): JsonObject =
@@ -237,7 +250,7 @@ class DeckClient(
     private suspend fun runLoop() {
         while (scope.isActive && !stopped) {
             val rec = creds.load() ?: run { _state.value = LinkState.UNPAIRED; return }
-            val token = creds.token(rec) ?: run { fail(LinkState.PERMISSION_DENIED, "AUTH_REQUIRED", L10n.str(R.string.auth_read_failed)); return }
+            val token = creds.token(rec) ?: run { fail(LinkState.PERMISSION_DENIED, "AUTH_REQUIRED", Ui.t("저장된 인증 정보를 읽을 수 없습니다 (Keystore)")); return }
             _state.value = if (backoff.attempt == 0) LinkState.CONNECTING else LinkState.RECONNECTING
             val client = PinnedTrustManager.client(PinnedTrustManager(rec.spkiPin))
             http = client
@@ -295,7 +308,8 @@ class DeckClient(
         ws = socket
         connectedAddress = addr
         _state.value = LinkState.AUTHENTICATING
-        sendRaw("hello", jsonOf("protocolVersions" to listOf(1), "deviceId" to rec.deviceId, "appVersion" to com.tray.controldeck.BuildConfig.VERSION_NAME, "model" to device.model))
+        sendRaw("hello", jsonOf("protocolVersions" to listOf(1), "deviceId" to rec.deviceId, "appVersion" to com.tray.controldeck.BuildConfig.VERSION_NAME,
+            "packageId" to com.tray.controldeck.BuildConfig.APPLICATION_ID, "model" to device.model))
         lastInbound = System.currentTimeMillis()
         val hb = scope.launch(Dispatchers.IO) { heartbeat() }
         try {
@@ -382,7 +396,7 @@ class DeckClient(
             "action.accepted" -> b.str("tileId")?.let { setRun(it, TileRun(RunState.RUNNING)) }
             "action.progress" -> {
                 val cid = b.str("confirmId")
-                if (cid != null) _events.tryEmit(DeckEvent.ConfirmRequest(cid, b.str("message") ?: L10n.str(R.string.confirm_default)))
+                if (cid != null) _events.tryEmit(DeckEvent.ConfirmRequest(cid, b.str("message") ?: Ui.t("계속할까요?")))
                 else b.str("tileId")?.let { setRun(it, TileRun(RunState.RUNNING, progress = b)) }
             }
             "action.result" -> {
@@ -407,6 +421,8 @@ class DeckClient(
             "app.state" -> { appState.value = b; remotePaused = b.bool("remotePaused") == true }
             "media.state" -> mediaState.value = b
             "media.spectrum" -> spectrum.value = if (b.bool("silent") == true) null else (b["bands"] as? JsonArray)?.map { it.jsonPrimitive.content.toFloat() }?.toFloatArray()
+            // v1.5.0: the PC downloaded a newer APK for this device and offers it over the LAN
+            "update.offer" -> pcUpdate.value = b
             "automation.state" -> automation.value = b
             "ambient.state" -> if (b.str("mode") == "enter") _events.tryEmit(DeckEvent.AmbientEnter)
             "alert" -> _events.tryEmit(DeckEvent.Alert(b.str("message") ?: "", b.str("level") ?: "info", b.str("state")))
@@ -415,7 +431,7 @@ class DeckClient(
     }
 
     private fun failPending() {
-        for ((rid, tile) in pendingRequests) setRun(tile, TileRun(RunState.UNKNOWN, L10n.str(R.string.run_disconnected), "UNKNOWN_OUTCOME"))
+        for ((rid, tile) in pendingRequests) setRun(tile, TileRun(RunState.UNKNOWN, Ui.t("연결이 끊겨 결과를 확인하지 못했습니다. 자동으로 다시 실행하지 않습니다."), "UNKNOWN_OUTCOME"))
         pendingRequests.clear()
     }
 
@@ -446,7 +462,7 @@ class DeckClient(
         val prev = _state.value
         _state.value = LinkState.SYNCING
         try {
-            _sync.value = SyncProgress(L10n.str(R.string.sync_profile), 0, man.long("snapshotBytes") ?: 0)
+            _sync.value = SyncProgress(Ui.t("구성 받는 중"), 0, man.long("snapshotBytes") ?: 0)
             val json = client.newCall(Request.Builder().url("https://$addr:$port/v1/profile/$profileId/revision/$revision").header("Authorization", "Bearer $tok").build()).execute().use { r ->
                 if (!r.isSuccessful) throw IllegalStateException("SYNC_FAILED")
                 r.body!!.bytes()
@@ -457,7 +473,7 @@ class DeckClient(
             val missing = list.filter { a -> a.str("hash")?.let { !assets.has(it) } == true }
             val needBytes = missing.sumOf { it.long("bytes") ?: 0 }
             if (needBytes > 0 && assets.freeBytes() < needBytes + 64L * 1024 * 1024) {
-                sendRaw("profile.nack", jsonOf("revision" to revision, "code" to "DISK_FULL", "reason" to L10n.str(R.string.sync_need_space, (needBytes / 1048576).toInt(), (assets.freeBytes() / 1048576).toInt())))
+                sendRaw("profile.nack", jsonOf("revision" to revision, "code" to "DISK_FULL", "reason" to Ui.f("필요 {p0}MiB, 여유 {p1}MiB", "p0" to needBytes / 1048576, "p1" to assets.freeBytes() / 1048576)))
                 _error.value = LinkError("DISK_FULL", ErrorText.of("DISK_FULL"))
                 return
             }
@@ -470,7 +486,7 @@ class DeckClient(
                         client.newCall(Request.Builder().url("https://$addr:$port/v1/assets/$h").header("Authorization", "Bearer $tok").build()).execute().use { r ->
                             if (!r.isSuccessful) throw IllegalStateException("SYNC_FAILED")
                             val base = done
-                            assets.store(h, a.long("bytes"), r.body!!.byteStream()) { n -> _sync.value = SyncProgress(L10n.str(R.string.sync_files), base + n, needBytes) }
+                            assets.store(h, a.long("bytes"), r.body!!.byteStream()) { n -> _sync.value = SyncProgress(Ui.t("파일 받는 중"), base + n, needBytes) }
                         }
                         break
                     } catch (e: Exception) { if (++attempt >= 3) throw e; delay(500L * attempt) }
@@ -512,7 +528,7 @@ class DeckClient(
         if (!ok) { pendingRequests.remove(rid); setRun(tileId, TileRun(RunState.FAILED, ErrorText.of("OFFLINE"), "OFFLINE")); return false }
         scope.launch {
             delay(20_000)
-            if (pendingRequests.remove(rid) != null) setRun(tileId, TileRun(RunState.UNKNOWN, L10n.str(R.string.run_no_response), "UNKNOWN_OUTCOME"))
+            if (pendingRequests.remove(rid) != null) setRun(tileId, TileRun(RunState.UNKNOWN, Ui.t("응답이 없어 결과를 확인하지 못했습니다"), "UNKNOWN_OUTCOME"))
         }
         return true
     }
@@ -528,15 +544,16 @@ class DeckClient(
         return sendRaw(type, jsonOf("tileId" to tileId, "revision" to p.revision, "seq" to s, "phase" to phase, *values))
     }
 
-    fun subscribe(ids: Set<String>, spectrumOn: Boolean) {
-        if (subscription == (ids to spectrumOn)) return
-        subscription = ids to spectrumOn
+    fun subscribe(ids: Set<String>, spectrumOn: Boolean, fxAudioOn: Boolean = false) {
+        val next = Triple(ids, spectrumOn, fxAudioOn)
+        if (subscription == next) return
+        subscription = next
         resendSubscription()
     }
 
     private fun resendSubscription() {
-        val (ids, sp) = subscription
-        if (ws != null && httpToken != null) sendRaw("telemetry.subscribe", jsonOf("sensorIds" to ids.toList(), "spectrum" to sp, "historySamples" to 120))
+        val (ids, sp, fx) = subscription
+        if (ws != null && httpToken != null) sendRaw("telemetry.subscribe", jsonOf("sensorIds" to ids.toList(), "spectrum" to sp, "fxAudio" to fx, "historySamples" to 120))
     }
 
     fun pageSelected(pageId: String, manual: Boolean) = sendRaw("page.select", jsonOf("pageId" to pageId, "manual" to manual))
@@ -552,11 +569,28 @@ class DeckClient(
     }
     fun httpClient(): OkHttpClient? = http
 
+    /** Downloads an APK the connected PC cached for this device (update.offer) with the authenticated, pinned client. */
+    suspend fun fetchPcUpdate(fileName: String, sha256: String): ByteArray = withContext(Dispatchers.IO) {
+        val addr = connectedAddress ?: throw java.io.IOException("not connected")
+        val port = creds.load()?.port ?: throw java.io.IOException("no host")
+        val t = httpToken ?: throw java.io.IOException("no session")
+        val client = http ?: throw java.io.IOException("no client")
+        val req = Request.Builder().url("https://$addr:$port/v1/update/${java.net.URLEncoder.encode(fileName, "UTF-8")}")
+            .header("Authorization", "Bearer $t").build()
+        val bytes = client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            r.body?.bytes() ?: throw java.io.IOException("empty body")
+        }
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (!hash.equals(sha256, true)) throw java.io.IOException("SHA-256 mismatch")
+        bytes
+    }
+
     // ───────────── Wake-on-LAN (spec §17.2) ─────────────
 
     /** Sends the magic packet to the paired NIC only. Delivery ≠ boot: success is shown only after authenticated reconnect. */
     suspend fun wake(): String = withContext(Dispatchers.IO) {
-        val w = creds.load()?.wol ?: return@withContext L10n.str(R.string.wol_no_info)
+        val w = creds.load()?.wol ?: return@withContext Ui.t("PC의 Wake-on-LAN 정보가 없습니다. PC가 켜진 상태에서 한 번 연결해 주세요.")
         val pkt = Wol.magicPacket(w.mac)
         val targets = listOfNotNull(w.broadcast, "255.255.255.255").distinct()
         DatagramSocket().use { s ->
@@ -564,7 +598,7 @@ class DeckClient(
             repeat(3) { for (t in targets) for (port in setOf(w.port, 9, 7)) try { s.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(t), port)) } catch (_: Exception) {} ; delay(150) }
         }
         retryNow()
-        L10n.str(R.string.wol_sent, targets.joinToString())
+        Ui.f("매직 패킷 전송 완료 ({p0}) — 부팅 확인 대기 중", "p0" to targets.joinToString())
     }
 
     /** Waits up to timeout for an authenticated session; true only on real reconnect. */
@@ -576,7 +610,7 @@ class DeckClient(
 
 /** Per-sensor values + short history. Each sensor has its own flow so tiles recompose independently. */
 class TelemetryStore {
-    data class Meta(val id: String, val name: String, val unit: String, val group: String, val status: String)
+    data class Meta(val id: String, val name: String, val unit: String, val group: String, val status: String, val kind: String = "number")
     data class Value(val v: Double?, val status: String, val ts: Long, val text: String?, val history: List<Pair<Long, Double?>>)
 
     val catalog = MutableStateFlow<Map<String, Meta>>(emptyMap())
@@ -589,7 +623,7 @@ class TelemetryStore {
     fun setCatalog(b: JsonObject) {
         catalog.value = (b["sensors"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.associate { s ->
             val id = s.str("id") ?: ""
-            id to Meta(id, s.str("name") ?: id, s.str("unit") ?: "", s.str("group") ?: "", s.str("status") ?: "OK")
+            id to Meta(id, s.str("name") ?: id, s.str("unit") ?: "", s.str("group") ?: "", s.str("status") ?: "OK", s.str("kind") ?: "number")
         } ?: emptyMap()
         for ((id, f) in flows) if (id !in catalog.value && f.value.v == null) f.value = f.value.copy(status = "UNSUPPORTED")
     }

@@ -58,5 +58,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Gentle ripples and sand, a serene light theme.",
+      "tags": [
+        "Calm",
+        "Light",
+        "Nature"
+      ]
+    },
+    "ja": {
+      "description": "穏やかな波紋と砂、静かなライトテーマ。",
+      "tags": [
+        "落ち着き",
+        "ライト",
+        "自然"
+      ]
+    },
+    "zh-CN": {
+      "description": "柔和波纹与细沙，宁静的浅色主题。",
+      "tags": [
+        "沉静",
+        "浅色",
+        "自然"
+      ]
+    }
   }
 }

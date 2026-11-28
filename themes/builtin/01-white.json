@@ -55,5 +55,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Clean white minimalism.",
+      "tags": [
+        "Default",
+        "Light",
+        "Minimal"
+      ]
+    },
+    "ja": {
+      "description": "すっきりとしたホワイトミニマル。",
+      "tags": [
+        "基本",
+        "ライト",
+        "ミニマル"
+      ]
+    },
+    "zh-CN": {
+      "description": "干净的白色极简。",
+      "tags": [
+        "默认",
+        "浅色",
+        "极简"
+      ]
+    }
   }
 }

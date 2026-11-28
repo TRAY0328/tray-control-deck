@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 16
+  },
+  "i18n": {
+    "en": {
+      "description": "An ice kingdom under falling snow.",
+      "tags": [
+        "Weather",
+        "Winter"
+      ]
+    },
+    "ja": {
+      "description": "雪が降る氷の王国。",
+      "tags": [
+        "天気",
+        "冬"
+      ]
+    },
+    "zh-CN": {
+      "description": "落雪中的冰之王国。",
+      "tags": [
+        "天气",
+        "冬季"
+      ]
+    }
   }
 }

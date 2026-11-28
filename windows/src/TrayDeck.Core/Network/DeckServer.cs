@@ -60,11 +60,19 @@ public sealed class ClientSession
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N")[..10];
     public string? DeviceId { get; internal set; }
     public string? DeviceName { get; internal set; }
+    /// <summary>UI language the tablet asked for in hello.locale (ko when the field is absent — protocol v1 compatible).</summary>
+    public string Locale { get; internal set; } = "ko";
     public SessionInfo? Session { get; internal set; }
     public IPAddress? Remote { get; init; }
     public bool Authenticated => Session != null;
     public HashSet<string> Subscriptions { get; } = [];
     public bool SpectrumSubscribed { get; set; }
+    /// <summary>Theme audio reaction: the tablet wants throttled level/peak/beat frames (fx.audio).</summary>
+    public bool FxAudioSubscribed { get; set; }
+    /// <summary>App version the device reported in hello (used to offer a newer APK the PC already cached).</summary>
+    public string? AppVersion { get; set; }
+    /// <summary>Android package id of the device (com.tray.controldeck or …phone), when it reports one.</summary>
+    public string? PackageId { get; set; }
     public RttStats Rtt { get; } = new();
     public long BytesSent, BytesReceived;
     public int HeartbeatMisses;
@@ -76,8 +84,12 @@ public sealed class ClientSession
     private readonly Channel<Envelope> _high = Channel.CreateBounded<Envelope>(new BoundedChannelOptions(512) { FullMode = BoundedChannelFullMode.Wait });
     private readonly Channel<Envelope> _low = Channel.CreateBounded<Envelope>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
     private long _seq;
-    private readonly CancellationTokenSource _cts = new();
-    public CancellationToken Closing => _cts.Token;
+    private readonly CancellationTokenSource _cts = new();      // writer loop + general shutdown
+    // The receive side gets its own token, cancelled only AFTER the close handshake: cancelling a pending
+    // WebSocket ReceiveAsync aborts the socket immediately, which dropped final error frames (e.g. DEVICE_REVOKED) under load.
+    private readonly CancellationTokenSource _recvCts = new();
+    private int _closing;
+    public CancellationToken Closing => _recvCts.Token;
 
     internal ClientSession(WebSocket ws, IPAddress? remote) { Ws = ws; Remote = remote; }
 
@@ -93,7 +105,7 @@ public sealed class ClientSession
         var info = ErrorCodes.Get(code);
         Send(MessageTypes.Error, new JsonObject
         {
-            ["code"] = code, ["message"] = info.MessageKo, ["hint"] = info.HintKo, ["retryable"] = info.Retryable,
+            ["code"] = code, ["message"] = info.Message(Locale), ["hint"] = info.Hint(Locale), ["retryable"] = info.Retryable,
             ["detail"] = detail, ["correlationId"] = correlationId ?? Guid.NewGuid().ToString("N")[..12], ["requestId"] = requestId
         });
     }
@@ -125,18 +137,19 @@ public sealed class ClientSession
 
     public void Close(WebSocketCloseStatus status, string reason)
     {
-        if (_cts.IsCancellationRequested) return;
-        _cts.Cancel();
+        if (Interlocked.Exchange(ref _closing, 1) == 1) return;
+        _cts.Cancel(); // stops the writer loop; the receive loop keeps running until the peer acknowledges the close
         _ = Task.Run(async () =>
         {
             try
             {
                 using var t = new CancellationTokenSource(2000);
                 if (Ws.State == WebSocketState.Open) await Ws.CloseOutputAsync(status, reason, t.Token);
-                // let buffered TLS output (e.g. a final error frame) reach the peer before tearing down
-                for (int i = 0; i < 20 && Ws.State is WebSocketState.CloseSent or WebSocketState.Open; i++) await Task.Delay(50);
+                // let buffered TLS output (e.g. a final error frame) reach the peer and wait for its close reply
+                for (int i = 0; i < 40 && Ws.State is WebSocketState.CloseSent or WebSocketState.Open; i++) await Task.Delay(50);
             }
             catch { }
+            try { _recvCts.Cancel(); } catch { }
             try { if (Ws.State != WebSocketState.Closed) Ws.Abort(); } catch { }
         });
     }
@@ -155,7 +168,7 @@ public sealed class ClientSession
     }
 }
 
-public sealed class DeckServer : IAsyncDisposable
+public sealed partial class DeckServer : IAsyncDisposable
 {
     private readonly IDeckEngine _engine;
     private WebApplication? _app;
@@ -166,7 +179,8 @@ public sealed class DeckServer : IAsyncDisposable
     public IReadOnlyCollection<ClientSession> Sessions => _sessions.Values.ToList();
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(5);
 
-    public DeckServer(IDeckEngine engine) { _engine = engine; }
+    private readonly EngineHost? _host;
+    public DeckServer(IDeckEngine engine) { _engine = engine; _host = engine as EngineHost; }
 
     public async Task<bool> StartAsync(int port, bool loopbackOnly = false)
     {
@@ -292,12 +306,25 @@ public sealed class DeckServer : IAsyncDisposable
             return Results.File(_engine.AssetPath(sha), _engine.AssetMime(sha), enableRangeProcessing: true);
         });
 
+        // v1.5.0: the PC serves an update file it downloaded and verified, so a tablet without internet
+        // access can still be updated. Only files listed in dataRoot/updates/index.json are ever served.
+        app.MapGet("/v1/update/{file}", (HttpContext ctx, string file) =>
+        {
+            if (Bearer(ctx) is null) return Err(ErrorCodes.AuthRequired, 401);
+            var f = _engine.ServedUpdateFile(file);
+            if (f is null) return Results.NotFound();
+            var name = Path.GetFileName(file);
+            return Results.File(f["path"]!.ToString(), "application/vnd.android.package-archive", name, enableRangeProcessing: true);
+        });
+
         app.MapGet("/v1/media/thumb/{sha}", (HttpContext ctx, string sha) =>
         {
             if (Bearer(ctx) is null) return Err(ErrorCodes.AuthRequired, 401);
             var b = _engine.MediaThumb(sha);
             return b is null ? Results.NotFound() : Results.Bytes(b, "image/png");
         });
+
+        if (_host is not null) MapWeb(app, _host);
 
         app.Map("/v1/ws", async ctx =>
         {
@@ -355,11 +382,14 @@ public sealed class DeckServer : IAsyncDisposable
                 if (!helloDone)
                 {
                     if (e.Type != MessageTypes.Hello) { s.SendError(ErrorCodes.AuthRequired); s.Close(WebSocketCloseStatus.PolicyViolation, "hello required"); return; }
+                    s.Locale = ErrorCodes.NormalizeLang(e.Body.GetString("locale", 32));
+                    s.AppVersion = e.Body.GetString("appVersion", 32);
+                    s.PackageId = e.Body.GetString("packageId", 96) ?? e.Body.GetString("appId", 96);
                     var versions = e.Body["protocolVersions"] as JsonArray;
                     var common = versions?.Select(v => v is JsonValue jv && jv.TryGetValue<int>(out var i) ? i : -1).Intersect(ProtocolInfo.Supported).DefaultIfEmpty(-1).Max() ?? -1;
                     if (common < 1)
                     {
-                        await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject { ["code"] = ErrorCodes.VersionMismatch, ["message"] = ErrorCodes.Get(ErrorCodes.VersionMismatch).MessageKo, ["supported"] = new JsonArray(ProtocolInfo.Supported.Select(x => (JsonNode)x).ToArray()) }, "version");
+                        await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject { ["code"] = ErrorCodes.VersionMismatch, ["message"] = ErrorCodes.Get(ErrorCodes.VersionMismatch).Message(s.Locale), ["supported"] = new JsonArray(ProtocolInfo.Supported.Select(x => (JsonNode)x).ToArray()) }, "version");
                         return;
                     }
                     helloDone = true;

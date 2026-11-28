@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>TrayDeck.Core</RootNamespace>
-    <Version>1.2.0</Version>
+    <Version>1.5.0</Version>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
@@ -13,11 +13,15 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <!-- QR for the browser Studio's pairing screen (the Windows Studio already ships this package) -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- single source of truth for built-in themes (also bundled into the Android app and the HTML Studio) -->
     <EmbeddedResource Include="..\..\..\themes\builtin\*.json" LogicalName="builtin-theme:%(Filename)" />
+    <!-- the four language files, served to the browser Studio / web deck and used by Loc -->
+    <EmbeddedResource Include="..\..\..\i18n\*.json" LogicalName="i18n:%(Filename)" />
   </ItemGroup>
 
   <ItemGroup>

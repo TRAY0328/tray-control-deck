@@ -59,5 +59,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Falling cherry petals on a paper texture.",
+      "tags": [
+        "Nature",
+        "Light",
+        "Spring"
+      ]
+    },
+    "ja": {
+      "description": "舞い散る桜の花びらと紙の質感。",
+      "tags": [
+        "自然",
+        "ライト",
+        "春"
+      ]
+    },
+    "zh-CN": {
+      "description": "飘落的樱花与纸张质感。",
+      "tags": [
+        "自然",
+        "浅色",
+        "春天"
+      ]
+    }
   }
 }

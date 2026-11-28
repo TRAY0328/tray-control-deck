@@ -1,20 +1,17 @@
-# Threat model (spec §18.1 mapping)
+# 위협 모델 (명세 §18.1 대응)
 
-| Threat | Defence (where) | Tests |
+| 위협 | 방어 (구현 위치) | 시험 |
 |---|---|---|
-| Unauthorised device on the same Wi-Fi | TLS + SPKI pinning (`PinnedTrustManager`), device token (server stores only an HMAC-SHA256 hash, `HostIdentity.CredentialHash`), one-time QR nonce | T004, T008 |
-| Fake mDNS server | Discovery only yields address candidates; a pin/hostId mismatch is rejected | T009 |
-| QR reuse or brute force | 120 s expiry, atomic single use, reissue revokes the previous code, 10/min per IP + global rate limit, PC approval required, 50-bit short code, 120 s, single use | T006, T007 |
-| Duplicate or replayed commands | `requestId` UNIQUE ledger, revision check, risky work is never re-run, offline commands are not stored | T046, T047, T028 |
-| Arbitrary command execution | No shell endpoint on the LAN API, only tile ids registered on the PC, scripts get structured argv/working dir/timeout, URL scheme allow-list, OS-critical processes cannot be killed | T092 |
-| Hostile profile or theme pack | zip-slip / absolute path / symlink / unknown entry / compression-ratio, size and count limits, checksums, imported scripts, power actions, absolute paths and rules disabled, SVG scripts and external references refused | T081, T080 |
-| Overload or slow client | 64 KiB messages, 60 messages/s, 4 sessions, 512-entry high-priority queue (overflow closes), 64-entry telemetry queue (drop-oldest), 15 s request headers | T092 |
-| Credential leak | DPAPI (CurrentUser + entropy) for TLS/HMAC keys, Android Keystore AES-GCM for tokens, log masking, auth hashes and OBS passwords removed from backups, `httpToken` memory only | T091, T079 |
-| Lock screen or privilege escalation | Engine runs `asInvoker`, refuses input on the lock/secure desktop, detects UIPI and fails clearly, never bypasses UAC, the sensor helper is a read-only pipe | T048, T082 |
-| Lost device | Revoke on the PC: hash deleted, session closed, `DEVICE_REVOKED` | T010 |
-| Exposure to the public internet | Only private/link-local/loopback origins accepted (middleware), firewall rule scoped to the private profile and local subnet, no UPnP | design |
-| A malicious or compromised theme hub | https only (http only for a loopback dev hub), redirects followed by hand (max 4, no downgrade), 4 MiB / 1 MiB / 128 MiB caps, optional SHA-256 from the list, and every pack still goes through `ThemePackage.Import` (no executable content, hashes verified) and `ProfileValidator` | theme hub checks in `ThemeHubTests` |
+| 동일 Wi‑Fi 비인가 장치 | TLS + SPKI pin(`PinnedTrustManager`), 기기 토큰(서버는 HMAC-SHA256 해시만 저장, `HostIdentity.CredentialHash`), 1회용 QR nonce | T004, T008 |
+| 가짜 mDNS 서버 | 검색 결과는 주소 후보일 뿐, pin·hostId 불일치 시 거부 | T009 |
+| QR 재사용·무차별 시도 | 120초 만료, 원자적 1회 소비, 재발급 시 이전 폐기, IP별 10회/분 + 전역 rate limit, PC 승인 필수, 단기 코드는 50bit + 120초 + 1회 | T006, T007 |
+| 중복·재생 명령 | requestId 원장 UNIQUE, revision 확인, 위험 작업 재실행 금지, 오프라인 명령 미적재 | T046, T047, T028 |
+| 임의 명령 실행 | LAN API에 셸 엔드포인트 없음, PC에 등록된 tileId만, 스크립트는 구조화 argv·작업폴더·timeout, URL scheme 허용 목록, OS 핵심 프로세스 종료 금지 | T092 |
+| 악성 프로필 | zip-slip/절대경로/심볼릭/알 수 없는 항목/압축률·크기·개수 제한, 체크섬, 스크립트·전원·절대경로·규칙 비활성화, SVG 스크립트/외부참조 거부 | T081, T080 |
+| 과부하·느린 클라이언트 | 64 KiB 메시지, 초당 60 메시지, 세션 4개, 고우선 큐 512(초과 시 종료), 텔레메트리 큐 64(drop-oldest), 요청 헤더 15초 | T092 |
+| 자격증명 유출 | DPAPI(CurrentUser+entropy)로 TLS 키·HMAC 키 보호, Android Keystore AES-GCM으로 토큰 보호, 로그 마스킹, 백업에서 인증 해시·OBS 비밀번호 제거, httpToken 메모리 전용 | T091, T079 |
+| 잠금 화면·권한 상승 | 엔진 asInvoker, 잠금/보안 데스크톱에서 입력 거부, UIPI 감지 후 명확한 실패, UAC 우회 없음, 센서 도우미는 읽기 전용 파이프 | T048, T082 |
+| 기기 분실 | PC에서 즉시 철회: 해시 삭제 + 세션 종료 + DEVICE_REVOKED | T010 |
+| 공용 인터넷 노출 | 사설/링크로컬/루프백 원본만 허용(미들웨어), 방화벽 규칙은 개인 프로필·로컬 서브넷, UPnP 없음 | (설계) |
 
-Residual risk: an attacker on the same LAN can send a Wake-on-LAN magic packet (protocol property). Mutual TLS is not
-used; authentication is token based. The Windows installer is not code signed. A theme can be visually poor even
-though it cannot execute anything.
+잔여 위험: 같은 LAN의 공격자가 WOL 매직 패킷을 보낼 수 있음(WOL 특성). 상호 TLS는 사용하지 않으며 인증은 토큰 기반. 서명되지 않은 Windows 설치 파일.

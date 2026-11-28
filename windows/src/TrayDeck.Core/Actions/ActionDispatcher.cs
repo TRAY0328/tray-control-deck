@@ -44,6 +44,8 @@ public interface IDeckHostServices
     void NotifyScriptExited(string actionId, int? exitCode, string status);
     string ScreenshotFolder { get; }
     ObsConfig Obs { get; }
+    /// <summary>Engine setting as text (tokens and endpoints that must stay out of exported profiles).</summary>
+    string? Setting(string key);
 }
 
 public sealed record ObsConfig(string Host, int Port, string? Password, bool Enabled);
@@ -170,10 +172,24 @@ public sealed class ActionDispatcher(IPlatform platform, IDeckHostServices host,
             {
                 var scene = S(a, "scene");
                 if (scene.Length == 0) return ActionOutcome.Fail(ErrorCodes.TargetNotFound, "OBS 장면 이름이 설정되지 않았습니다");
-                return await Obs("SetCurrentProgramScene", new JsonObject { ["sceneName"] = scene });
+                return ActionOutcome.From(await host.ObsLink.SetSceneAsync(scene));
             }
-            case "obs.record": return await Obs(S(a, "mode") switch { "start" => "StartRecord", "stop" => "StopRecord", _ => "ToggleRecord" }, null);
-            case "obs.stream": return await Obs(S(a, "mode") switch { "start" => "StartStream", "stop" => "StopStream", _ => "ToggleStream" }, null);
+            case "obs.scene.step":
+                return ActionOutcome.From(await host.ObsLink.SetSceneAsync(null, (int)(D(a, "step") ?? 1)));
+            case "obs.record": return ActionOutcome.From(await host.ObsLink.RecordAsync(S(a, "mode")));
+            case "obs.stream": return ActionOutcome.From(await host.ObsLink.StreamAsync(S(a, "mode")));
+            case "obs.mute":
+                return ActionOutcome.From(await host.ObsLink.MicMuteAsync(Mode(a)));
+            case "discord.voice.mute":
+                return ActionOutcome.From(await host.Discord.SetAsync(Mode(a), null));
+            case "discord.voice.deafen":
+                return ActionOutcome.From(await host.Discord.SetAsync(null, Mode(a)));
+            // ── universal protocols (v1.5.0): webhooks/REST, WebSocket, OSC, raw UDP, Home Assistant
+            case "net.http": return await NetworkActions.HttpAsync(a, host, ctx.Cancel);
+            case "net.ws": return await NetworkActions.WebSocketAsync(a, ctx.Cancel);
+            case "net.osc": return await NetworkActions.OscAsync(a, ctx.Cancel);
+            case "net.udp": return await NetworkActions.UdpAsync(a, ctx.Cancel);
+            case "smarthome.ha": return await NetworkActions.HomeAssistantAsync(a, host, ctx.Cancel);
             case "script.run": return await RunScript(a, ctx);
             case "macro.run":
             {

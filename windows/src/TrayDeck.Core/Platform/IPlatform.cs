@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using TrayDeck.Core.Telemetry;
 
 namespace TrayDeck.Core.Platform;
@@ -8,6 +9,16 @@ public sealed record OpResult(bool Ok, string? Code = null, string? Message = nu
     public static readonly OpResult Success = new(true);
     public static OpResult Fail(string code, string? msg = null) => new(false, code, msg);
     public static OpResult Unsupported(string msg) => new(false, Protocol.ErrorCodes.CapabilityUnsupported, msg);
+}
+
+public static class OpResultExtensions
+{
+    /// <summary>Wire shape used by the Studio IPC replies: ok / code / message / data.</summary>
+    public static JsonObject ToJson(this OpResult r) => new()
+    {
+        ["ok"] = r.Ok, ["code"] = r.Code, ["message"] = r.Message,
+        ["data"] = r.Data is null ? null : System.Text.Json.JsonSerializer.SerializeToNode(r.Data, Protocol.Json.Options),
+    };
 }
 
 public interface IPlatform

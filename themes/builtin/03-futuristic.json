@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A sci-fi console of circuit boards and scanlines.",
+      "tags": [
+        "Sci-fi",
+        "Cyber"
+      ]
+    },
+    "ja": {
+      "description": "回路基板とスキャンラインの SF コンソール。",
+      "tags": [
+        "SF",
+        "サイバー"
+      ]
+    },
+    "zh-CN": {
+      "description": "电路板与扫描线的科幻控制台。",
+      "tags": [
+        "科幻",
+        "赛博"
+      ]
+    }
   }
 }

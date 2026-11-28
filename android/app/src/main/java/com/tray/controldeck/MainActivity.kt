@@ -67,13 +67,13 @@ class MainActivity : ComponentActivity(), HostUi {
         ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout()); v.setPadding(c.left, c.top, c.right, c.bottom); insets
         }
-        web.loadUrl("$ORIGIN/ui/index.html")
+        web.loadUrl("$ORIGIN/ui/index.html?native=" + java.util.Locale.getDefault().toLanguageTag() + "&default=" + BuildConfig.DEFAULT_LANG)
         bridge.start()
         onBackPressedDispatcher.addCallback(this, back)
         setContent {
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { web }, modifier = Modifier.fillMaxSize())
-                if (scanning) QrScannerOverlay(hint = L10n.str(R.string.qr_hint), cancel = L10n.str(R.string.qr_cancel), onResult = { finishScan(jsonOf("text" to it)) }, onCancel = { finishScan(jsonOf("cancelled" to true)) })
+                if (scanning) QrScannerOverlay(onResult = { finishScan(jsonOf("text" to it)) }, onCancel = { finishScan(jsonOf("cancelled" to true)) })
             }
         }
     }

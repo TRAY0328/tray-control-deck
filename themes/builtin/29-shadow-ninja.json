@@ -57,5 +57,28 @@
     "border": 1.5,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A single red slash in the dark, fast and sharp.",
+      "tags": [
+        "Action",
+        "Dark"
+      ]
+    },
+    "ja": {
+      "description": "暗がりに走る赤い一閃、速く鋭く。",
+      "tags": [
+        "アクション",
+        "ダーク"
+      ]
+    },
+    "zh-CN": {
+      "description": "黑暗中一道红色斩击，迅捷凌厉。",
+      "tags": [
+        "动作",
+        "深色"
+      ]
+    }
   }
 }

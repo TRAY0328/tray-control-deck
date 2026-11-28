@@ -1,5 +1,6 @@
 package com.tray.controldeck.web
 
+import com.tray.controldeck.R
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -23,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
@@ -41,7 +43,7 @@ import java.util.concurrent.Executors
 
 /** Full-screen QR scanner (CameraX preview + ZXing on the luminance plane; no Google Play Services needed). */
 @Composable
-fun QrScannerOverlay(hint: String, cancel: String, onResult: (String) -> Unit, onCancel: () -> Unit) {
+fun QrScannerOverlay(onResult: (String) -> Unit, onCancel: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     var done by remember { mutableStateOf(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -91,10 +93,10 @@ fun QrScannerOverlay(hint: String, cancel: String, onResult: (String) -> Unit, o
             drawRoundRect(Color(0x33FFFFFF), tl, Size(side, side), CornerRadius(36f), style = Stroke(2f))
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText(hint, style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+            BasicText(stringResource(R.string.scan_hint), style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.height(18.dp))
             Box(Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0x33FFFFFF)).clickable(onClick = onCancel).padding(horizontal = 28.dp, vertical = 14.dp)) {
-                BasicText(cancel, style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                BasicText(stringResource(R.string.cancel), style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold))
             }
         }
     }

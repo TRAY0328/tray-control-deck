@@ -41,7 +41,7 @@ public static class ProtocolInfo
     public const int MaxControlMessageBytes = 64 * 1024;
     public const int MaxDepth = 16;
     public const string ServiceType = "_traydeck._tcp";
-    public const string AppVersion = "1.2.0";
+    public const string AppVersion = "1.5.0";
 }
 
 public static class MessageTypes
@@ -57,7 +57,7 @@ public static class MessageTypes
     public const string TelemetryCatalog = "telemetry.catalog", TelemetrySubscribe = "telemetry.subscribe";
     public const string TelemetrySnapshot = "telemetry.snapshot", TelemetryDelta = "telemetry.delta";
     public const string AppState = "app.state", MediaState = "media.state", MediaSpectrum = "media.spectrum", AutomationState = "automation.state";
-    public const string AmbientState = "ambient.state", DeviceState = "device.state", Alert = "alert";
+    public const string AmbientState = "ambient.state", DeviceState = "device.state", Alert = "alert", FxAudio = "fx.audio", UpdateOffer = "update.offer";
     public const string Error = "error", Disconnect = "disconnect", ActionConfirm = "action.confirm", ProfileSelect = "profile.select";
 
     public static readonly HashSet<string> ClientToServer =

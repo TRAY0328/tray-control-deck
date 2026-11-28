@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "mono",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Extreme minimalism: black and white lines only.",
+      "tags": [
+        "Minimal",
+        "Dark"
+      ]
+    },
+    "ja": {
+      "description": "白黒の線だけを残した極端なミニマル。",
+      "tags": [
+        "ミニマル",
+        "ダーク"
+      ]
+    },
+    "zh-CN": {
+      "description": "只保留黑白线条的极致极简。",
+      "tags": [
+        "极简",
+        "深色"
+      ]
+    }
   }
 }

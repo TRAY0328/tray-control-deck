@@ -59,5 +59,31 @@
     "border": 2.5,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Red and blue contrast, web lines cutting through the night city. Tap and the web shatters.",
+      "tags": [
+        "Hero",
+        "Comic",
+        "Action"
+      ]
+    },
+    "ja": {
+      "description": "赤と青のコントラスト、夜の街を走るクモの巣。タップすると巣が弾けます。",
+      "tags": [
+        "ヒーロー",
+        "コミック",
+        "アクション"
+      ]
+    },
+    "zh-CN": {
+      "description": "红蓝对比，蛛网划过夜色城市。点击时蛛网会炸开。",
+      "tags": [
+        "英雄",
+        "漫画",
+        "动作"
+      ]
+    }
   }
 }

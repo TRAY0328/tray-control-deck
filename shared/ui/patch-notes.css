@@ -1,0 +1,69 @@
+/* TRAY Control Deck — "what's new" overlay (shared by Studio and the tablet/phone player).
+   Uses the host page's theme variables when they exist and falls back to the brand colours otherwise. */
+
+.pn-overlay{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;overflow:auto;padding:clamp(12px,3vw,40px);
+  background:radial-gradient(circle at 50% 0%,rgba(70,110,220,.28),transparent 55%),rgba(6,9,16,.86);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);opacity:0;transition:opacity .38s ease}
+.pn-overlay.pn-in{opacity:1}
+.pn-overlay.pn-out{opacity:0}
+.pn-particles{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.9}
+.pn-orb{position:absolute;border-radius:50%;filter:blur(60px);opacity:.5;pointer-events:none;animation:pnFloat 14s ease-in-out infinite}
+.pn-orb1{width:46vmin;height:46vmin;left:-8vmin;top:-10vmin;background:#4f7eff}
+.pn-orb2{width:36vmin;height:36vmin;right:-6vmin;top:12vmin;background:#3fd6e0;animation-delay:-4s}
+.pn-orb3{width:40vmin;height:40vmin;left:20vmin;bottom:-16vmin;background:#b26bff;animation-delay:-8s}
+@keyframes pnFloat{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(2vmin,-2vmin,0) scale(1.08)}}
+
+.pn-panel{position:relative;width:min(1080px,96vw);max-height:94vh;overflow:auto;border-radius:26px;padding:clamp(18px,2.6vw,38px);
+  background:linear-gradient(160deg,rgba(24,30,48,.94),rgba(12,16,28,.96));
+  border:1px solid rgba(255,255,255,.12);box-shadow:0 40px 120px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.08);
+  transform:translateY(18px) scale(.98);transition:transform .5s cubic-bezier(.2,.9,.2,1)}
+.pn-overlay.pn-in .pn-panel{transform:none}
+
+.pn-hero{text-align:center;margin-bottom:clamp(14px,2vw,26px)}
+.pn-eyebrow{display:inline-block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#9fb2d8;border:1px solid rgba(159,178,216,.35);
+  border-radius:999px;padding:5px 12px;background:rgba(120,150,220,.1)}
+.pn-title{margin:14px 0 6px;font-size:clamp(26px,4.4vw,52px);line-height:1.05;font-weight:800;color:#fff;letter-spacing:-.02em}
+.pn-title b{background:linear-gradient(100deg,#7aa2ff,#63e6ff 35%,#c79bff 70%,#7aa2ff);background-size:220% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:pnShine 6s linear infinite}
+.pn-title i{display:inline-block;margin-left:12px;font-style:normal;font-size:.45em;vertical-align:middle;color:#0c1020;
+  background:linear-gradient(120deg,#8ab4ff,#b9f4ff);border-radius:10px;padding:4px 10px;font-weight:800}
+@keyframes pnShine{to{background-position:220% 0}}
+.pn-sub{margin:0;color:#a9b7d0;font-size:clamp(13px,1.5vw,16px);line-height:1.55}
+
+.pn-grid{display:grid;gap:clamp(10px,1.4vw,16px);grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.pn-card{position:relative;padding:18px 18px 16px;border-radius:18px;overflow:hidden;
+  background:linear-gradient(155deg,rgba(255,255,255,.075),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.1);
+  opacity:0;transform:translateY(16px)}
+.pn-in .pn-card{animation:pnCard .62s cubic-bezier(.2,.9,.2,1) forwards;animation-delay:calc(.12s + var(--i) * .09s)}
+@keyframes pnCard{to{opacity:1;transform:none}}
+.pn-card::after{content:"";position:absolute;inset:-40% -30% auto auto;width:60%;height:140%;background:radial-gradient(circle,var(--c),transparent 62%);
+  opacity:.16;filter:blur(28px);animation:pnGlow 7s ease-in-out infinite;animation-delay:calc(var(--i) * -.8s)}
+@keyframes pnGlow{0%,100%{transform:translate(0,0)}50%{transform:translate(-8%,10%) scale(1.15)}}
+.pn-ic{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;color:#fff;margin-bottom:12px;
+  background:linear-gradient(140deg,var(--c),rgba(255,255,255,.18));box-shadow:0 8px 22px -10px var(--c)}
+.pn-ic svg{width:20px;height:20px}
+.pn-card h3{margin:0 0 6px;font-size:15px;color:#fff;letter-spacing:-.01em}
+.pn-card p{margin:0;font-size:12.5px;line-height:1.6;color:#a8b6cf}
+
+.pn-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:clamp(16px,2vw,26px);flex-wrap:wrap}
+.pn-chips{display:flex;gap:6px;flex-wrap:wrap}
+.pn-chip{font-size:11px;color:#b9c6dd;border:1px solid rgba(185,198,221,.28);border-radius:999px;padding:4px 10px;background:rgba(255,255,255,.04)}
+.pn-cta{border:0;cursor:pointer;font-weight:800;font-size:14px;color:#0a0e18;padding:13px 26px;border-radius:14px;letter-spacing:.01em;
+  background:linear-gradient(120deg,#8ab4ff,#b9f4ff);box-shadow:0 16px 36px -16px #7aa2ff;transform:translateY(0);transition:transform .18s,filter .18s}
+.pn-cta:hover{transform:translateY(-1px);filter:brightness(1.06)}
+.pn-cta:active{transform:translateY(1px)}
+.pn-cta:focus-visible{outline:2px solid #b9f4ff;outline-offset:3px}
+
+/* reduced motion: no drifting orbs, no particles, no staggered entrance */
+.pn-reduced .pn-orb{animation:none;opacity:.32}
+.pn-reduced .pn-particles{display:none}
+.pn-reduced .pn-card{opacity:1;transform:none;animation:none}
+.pn-reduced .pn-title b{animation:none}
+.pn-reduced .pn-panel,.pn-reduced .pn-overlay{transition-duration:.12s}
+
+@media (max-width:640px){
+  .pn-panel{border-radius:20px}
+  .pn-title i{display:block;margin:8px auto 0;width:fit-content}
+  .pn-foot{flex-direction:column;align-items:stretch}
+  .pn-cta{width:100%}
+}

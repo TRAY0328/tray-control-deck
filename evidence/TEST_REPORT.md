@@ -1,4 +1,22 @@
-# TRAY Control Deck v1.2.0 — 테스트 보고서
+# TRAY Control Deck v1.3.0 — 테스트 보고서
+
+## v1.3.0 추가 검증 (2026-11-28)
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| .NET xUnit | **65 / 65 통과**. 위젯 검증, 날씨 파싱·좌표 반올림·꺼짐=UNAVAILABLE 테스트 추가 | build-all.sh 로그 |
+| T010 간헐 실패 → **수정** | 원인: 서버가 연결을 닫을 때 수신 대기 토큰도 함께 취소 → .NET이 소켓을 즉시 Abort → 해제 사유(DEVICE_REVOKED) 프레임 유실. 수신 토큰을 분리해 close handshake 후에만 취소하도록 변경. **CPU 부하(영상 렌더링) 상태에서 전체 스위트 10회 연속 통과** | `DeckServer.cs ClientSession.Close` |
+| Android JVM 단위 테스트 | **12 / 12 통과**. 위젯 슬라이드쇼·테마 자산이 캐시 정리 대상에서 빠지지 않는지, 위젯 설정이 재직렬화 후에도 보존되는지 검증 | testTabletDebugUnitTest |
+| Android ↔ .NET 상호운용 | **1 / 1 통과** — `INTEROP OK` (페어링→동기화→센서→명령→RTT→재연결), 빌드 스크립트 실행 중 측정 | scripts/interop-test.sh |
+| 태블릿·폰 HTML UI | 위젯 페이지(타이머 실행·날씨·달력·메모), 폰 레이아웃, 설정(그래픽 품질) 렌더링 — **JS 오류 0** | `evidence/ui-preview` |
+| Studio HTML UI | 테마 스튜디오(갤러리·편집기·랜덤), 편집기 고급 스타일·일괄 편집·효과 미리보기·폰 미리보기, 매크로 플로우(조건 분기 삽입) 렌더링 — **JS 오류 0**. 이 검증으로 테마 스튜디오의 "초기 화면 렌더 누락" 버그를 발견·수정 | `evidence/studio-preview` |
+| 성능 안전장치 | 헤드리스 Chromium(소프트웨어 렌더링)에서 자동으로 '절전'까지 내려가는 것 확인(4 FPS 측정). 실기기 FPS는 **미검증** | 설정 화면 스크린샷 |
+| 공식 영상 테마팩 | 1920×1080 H.264 High 30fps 20초 루프 생성. ffprobe로 코덱·해상도·길이 확인. 팩 형식은 엔진 가져오기 규칙(경로·해시·확장자)과 일치 | `themes/tools/make-video-packs.cjs` |
+| 날씨(Open-Meteo) 실제 호출 | **미검증**: 이 컨테이너에서 외부 API 실호출 테스트를 하지 않음. 응답 파싱은 고정 샘플로만 검증 | — |
+| 실기기 | 새 애니메이션(3D 틸트·자이로 패럴랙스·컨페티 등)의 실제 체감·발열·FPS는 **미검증** | — |
+
+---
+
+## v1.2.0 기준 보고서 (이전)
 
 ## v1.2.0 추가 검증 (2026-11-28, 테마 엔진 v2 · 폰 전용 APK)
 | 항목 | 결과 |
@@ -173,3 +191,33 @@
 1. T001/T002 설치 → T004 페어링 → T029/T031/T032 기본 버튼 → T035 볼륨 슬라이더 → T059/T060 센서 → T055 영상 → T011/T012 재연결
 2. T048/T082 잠금·UAC, T084 종료 취소, T085 WOL(S3/S4/S5 각각), T064 PresentMon 권한
 3. T070 프레임(FrameMetrics), T087 24시간, T024 대형 프로필 UI 성능
+
+---
+
+# v1.4.0 — 다국어(i18n) 검증 (ko / en / ja / zh-CN)
+
+이 절은 **이 컨테이너에서 실제로 실행한 것**만 PASS로 적습니다. 빌드 도구가 없는 항목은 미실행으로 구분했습니다.
+
+| 항목 | 방법 | 결과 | 로그·증거 |
+|---|---|---|---|
+| 카탈로그 키 일치 | `scripts/i18n-check.py` — ko/en/ja/zh-CN 1,395키 비교 | **PASS** | 콘솔 출력 `I18N OK` |
+| 보간 변수·복수형 일치 | 같은 스크립트, `{name}` 집합과 `one/other` 형태 비교 | **PASS** | 위와 동일 |
+| 미번역 검사 | 비한국어 값에 한글 금지 + 한국어와 동일 값 금지(중립 토큰 예외) | **PASS** | 위와 동일 |
+| 소스 한글 리터럴 잔존 | Studio UI 7개 JS + 태블릿 app.js, 주석 제거 후 스캔 | **PASS (0건)** | 위와 동일 |
+| 참조 키 존재/배포 | 소스의 `t('key')` 전부가 카탈로그에 있고 해당 번들에 포함되는지 | **PASS** | 위와 동일 |
+| 생성 모듈 최신 | `ui/i18n/messages.js` 2개가 JSON과 일치 | **PASS** | 위와 동일 |
+| 영어 렌더링 | Studio 13화면 + 태블릿 4화면, Chromium 헤드리스, `?lang=en` | **PASS 17/17** — DOM 한글 0자, JS 오류 0 | `evidence/i18n-preview/studio-en-*.png`, `deck-en-*.png`, `report-en.json` |
+| 일본어 렌더링 | 같은 하네스, `?lang=ja` | **PASS 17/17** | `…-ja-*.png`, `report-ja.json` |
+| 중국어(간체) 렌더링 | 같은 하네스, `?lang=zh-CN` | **PASS 17/17** | `…-zh-CN-*.png`, `report-zh-CN.json` |
+| 첫 실행 언어 선택 (Studio) | 저장된 선택 없이 로드 → 모달 표시·클릭 시 즉시 반영 | **PASS** (스크린샷 2장) | `studio-firstrun-ko.png`, `studio-firstrun-en.png` |
+| 첫 실행 언어 선택 (태블릿) | 저장된 선택 없이 로드 → 시트 표시 | **PASS** (스크린샷 2장) | `deck-firstrun-ko.png`, `deck-firstrun-en.png` |
+| 테마 36종 i18n | 각 테마 JSON에 `i18n.en/ja/zh-CN` 추가, 갤러리가 현재 언어 표시 | **PASS** (렌더 확인) | `studio-*-themes.png` |
+| NSIS 4개 언어 | `setup.nsi` LangString 전면 이중화 + `MUI_LANGDLL_DISPLAY` | **미실행** (makensis 없음) | 소스만 |
+| C# ErrorCodes 4개 언어 | `Message(lang)`/`Hint(lang)`, `hello.locale` 세션 저장 | **미실행** (dotnet 없음) | 소스만 |
+| Android 리소스·DEFAULT_LANG | `values-en/ja/zh-rCN`, `-PtrayDefaultLang=en` | **미실행** (SDK 없음) | 소스만 |
+| .NET xUnit / Android JVM / lint / interop | 기존 테스트 | **미실행** (도구 없음) | — |
+| 6종 산출물(.exe/.apk) 빌드·SHA-256 | `scripts/build-all.sh` | **미실행** (서명키·빌드 도구 없음) | — |
+
+**정직한 결론:** UI·앱·테마·카탈로그의 다국어화와 그 렌더링은 이 환경에서 자동 검증했습니다.
+설치 프로그램·엔진·네이티브 코드는 **소스만 작성되었고 컴파일/실행되지 않았습니다.**
+실빌드·실기기 검증 전에는 "6종 산출물 완성"이라고 보고할 수 없습니다.

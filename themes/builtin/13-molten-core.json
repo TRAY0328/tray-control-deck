@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Embers burning like lava over metal panels.",
+      "tags": [
+        "Fire",
+        "Bold"
+      ]
+    },
+    "ja": {
+      "description": "溶岩のように燃える火の粉と金属パネル。",
+      "tags": [
+        "炎",
+        "強烈"
+      ]
+    },
+    "zh-CN": {
+      "description": "如岩浆般燃烧的余烬与金属面板。",
+      "tags": [
+        "火焰",
+        "强烈"
+      ]
+    }
   }
 }

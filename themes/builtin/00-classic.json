@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A calm, default dark theme.",
+      "tags": [
+        "Default",
+        "Dark"
+      ]
+    },
+    "ja": {
+      "description": "落ち着いた既定のダークテーマ。",
+      "tags": [
+        "基本",
+        "ダーク"
+      ]
+    },
+    "zh-CN": {
+      "description": "沉稳的默认深色主题。",
+      "tags": [
+        "默认",
+        "深色"
+      ]
+    }
   }
 }

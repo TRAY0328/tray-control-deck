@@ -2,9 +2,10 @@
 // Rules kept from the native UI: no fake data, offline taps never queued, first touch on ambient only dismisses,
 // statuses always shown with icon + text (not color only), reduce-motion honoured.
 import { icon } from './icons.js';
+import { t, tn, locale, lang, setLang, langChoice, langName, fmtDateTime } from './i18n/i18n.js';
 import { createFx, applyTheme, press as fxPress, normalizeTheme, enter as fxEnter } from './fx/themefx.js';
 import BUILTIN_THEMES from './fx/builtin-themes.js';
-import { i18n, setLang, getLang, locale, resolveLang, LANG_LABELS } from './i18n.js';
+import { showPatchNotes, patchNotesPending, markPatchNotesSeen } from './fx/patch-notes.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -27,36 +28,12 @@ function callAsync(method, ...args) {
 
 // ───────────────────────── state ─────────────────────────
 const S = {
-  link: { state: 'OFFLINE', ko: i18n('오프라인'), canControl: false, error: null, host: 'PC', paired: false },
-  profile: null, appState: null, media: null, mediaThumb: null, spectrum: null, runs: {}, readback: {},
-  catalog: {}, tele: {}, hist: {}, prefs: { reduceMotion: false, showRtt: true, haptics: true, keepOn: 'charging', loopPages: null, ambientSec: -1, pinned: false, lastPage: null, lang: 'system' },
+  link: { state: 'OFFLINE', ko: '', canControl: false, error: null, host: 'PC', paired: false },
+  profile: null, appState: null, media: null, mediaThumb: null, spectrum: null, fxAudio: null, update: null, pcUpdate: null, runs: {}, readback: {},
+  catalog: {}, tele: {}, hist: {}, prefs: { reduceMotion: false, showRtt: true, haptics: true, gfx: 'auto', keepOn: 'charging', loopPages: null, ambientSec: -1, pinned: false, lastPage: null },
   device: {}, sync: null, rtt: null, page: 0, ambient: false, info: {},
 };
 const listeners = { tele: new Map() }; // sensorId → Set(fn)
-
-// Link-state labels are translated from the state code, so switching language takes effect at once
-// instead of waiting for the next event from the native side.
-const LINK_KEYS = {
-  UNPAIRED: '페어링 필요', DISCOVERING: 'PC 찾는 중', CONNECTING: '연결 중', AUTHENTICATING: '인증 중', // i18n-key: translated in linkLabel()
-  SYNCING: '동기화 중', ONLINE: '연결됨', DEGRADED: '연결 불안정', RECONNECTING: '재연결 중', OFFLINE: '오프라인', // i18n-key
-  REVOKED: '연결 해제됨', VERSION_MISMATCH: '버전 불일치', PERMISSION_DENIED: '권한 필요', HOST_KEY_CHANGED: '보안 키 변경됨', // i18n-key
-};
-function linkLabel() {
-  const key = LINK_KEYS[S.link?.state];
-  return (key && i18n(key)) || S.link?.ko || i18n('연결 중');
-}
-/** Applies the stored language choice ("system" | "ko" | "en"). */
-function applyLang(choice, systemLang) {
-  setLang(resolveLang(choice, systemLang || S.info?.systemLang || navigator.language), { notify: false });
-}
-/** Re-renders everything after a language switch (no reload, no lost connection). */
-function relanguage(choice) {
-  S.prefs.lang = choice;
-  applyLang(choice, S.info?.systemLang);
-  if (S.profile) { buildDeck(); return; }
-  if (S.link?.paired) { renderWaiting(); return; }
-  renderPair($('#pair').dataset.mode === 'manual' ? 'manual' : 'intro'); // keeps the pairing screen in one language
-}
 
 window.deck = {
   resolve(id, json) { const f = pending.get(id); pending.delete(id); f && f(json); },
@@ -68,13 +45,17 @@ window.deck = {
       case 'appState': S.appState = p; refreshStateful(); break;
       case 'media': S.media = p; refreshMedia(); if (p && p.thumbHash && p.thumbHash !== S.mediaThumbHash) loadThumb(p.thumbHash); break;
       case 'spectrum': S.spectrum = p; drawSpectrum(); break;
+      case 'fxAudio': S.fxAudio = p; pageFx?.setAudio?.(p); ambFx?.setAudio?.(p); break;
+      case 'update': S.update = p; paintUpdateBanner(); break;
+      case 'pcUpdate': S.pcUpdate = p; paintUpdateBanner(); break;
+      case 'updateProgress': { const bar = document.querySelector('.uprog i'), lb = document.querySelector('.uprog span'); if (bar) bar.style.width = (p.percent || 0) + '%'; if (lb) lb.textContent = t('deck.update.downloading', { percent: p.percent ?? 0 }); break; }
       case 'runs': S.runs = p || {}; refreshRuns(); break;
       case 'readback': S.readback = p || {}; refreshControls(); break;
       case 'catalog': S.catalog = p || {}; refreshAllSensors(); break;
       case 'tele': for (const [id, v] of Object.entries(p)) { S.tele[id] = v; pushHist(id, v); fire(id); } break;
       case 'teleHist': for (const [id, arr] of Object.entries(p)) { S.hist[id] = arr.slice(-900); fire(id); } break;
       case 'rtt': S.rtt = p; drawTop(); break;
-      case 'device': S.device = p; drawTop(); break;
+      case 'device': S.device = p; drawTop(); pageFx?.setLowPower(lowPower()); break;
       case 'pairStatus': { const el = $('#pairStatus'); if (el) el.textContent = p.text; break; }
       case 'event': onEvent(p); break;
       case 'back': onBack(); break;
@@ -86,14 +67,14 @@ function fire(id) { const set = listeners.tele.get(id); if (set) for (const f of
 
 // ───────────────────────── formatting (units never mixed; null ≠ 0) ─────────────────────────
 function fmt(v, unit, dec = 0, status = 'OK') {
-  if (status && status !== 'OK' && status !== 'WAITING') return ({ UNSUPPORTED: i18n('미지원'), PERMISSION_REQUIRED: i18n('권한 필요'), STALE: i18n('지연됨'), DISCONNECTED: i18n('연결 끊김'), ERROR: i18n('오류'), UNAVAILABLE: 'N/A' })[status] || status;
+  if (status && status !== 'OK' && status !== 'WAITING') return ({ UNSUPPORTED: t('deck.unsupported'), PERMISSION_REQUIRED: t('deck.permissionRequired'), STALE: t('deck.stale'), DISCONNECTED: t('deck.disconnected'), ERROR: t('deck.error'), UNAVAILABLE: 'N/A' })[status] || status;
   if (v == null) return status === 'WAITING' ? '…' : 'N/A';
   const f = (x, d) => x.toFixed(d);
   switch (unit) {
     case 'B': return Math.abs(v) >= 2 ** 30 ? f(v / 2 ** 30, 1) + ' GiB' : Math.abs(v) >= 2 ** 20 ? f(v / 2 ** 20, 0) + ' MiB' : f(v / 1024, 0) + ' KiB';
     case 'B/s': return v >= 1e9 ? f(v / 1e9, 2) + ' GB/s' : v >= 1e6 ? f(v / 1e6, 1) + ' MB/s' : v >= 1e3 ? f(v / 1e3, 0) + ' KB/s' : f(v, 0) + ' B/s';
-    case 's': { const s = Math.floor(v); return s >= 86400 ? i18n('{1}일 {2}시간', { 1: Math.floor(s / 86400), 2: Math.floor(s % 86400 / 3600) }) : s >= 3600 ? i18n('{1}시간 {2}분', { 1: Math.floor(s / 3600), 2: Math.floor(s % 3600 / 60) }) : i18n('{1}분 {2}초', { 1: Math.floor(s / 60), 2: s % 60 }); }
-    case 'bool': return v ? i18n('예') : i18n('아니오');
+    case 's': { const s = Math.floor(v); return s >= 86400 ? t('deck.duration.daysHours', { days: Math.floor(s / 86400), hours: Math.floor(s % 86400 / 3600) }) : s >= 3600 ? t('deck.duration.hoursMinutes', { hours: Math.floor(s / 3600), minutes: Math.floor(s % 3600 / 60) }) : t('deck.duration.minutesSeconds', { minutes: Math.floor(s / 60), seconds: s % 60 }); }
+    case 'bool': return v ? t('deck.yes') : t('deck.no');
     case '%': return f(v, dec) + '%';
     case '': case 'count': case 'level': case undefined: return f(v, dec);
     default: return f(v, dec) + ' ' + unit;
@@ -120,11 +101,11 @@ function sheet(title, bodyEl) {
   $('#overlay').append(scrim, sh); setOverlay(1);
   return close;
 }
-function dialog({ title, body, okText = i18n('실행'), cancelText = i18n('취소'), danger = false, countdown = 0 }) {
+function dialog({ title, body, okText = t('deck.run'), cancelText = t('deck.cancel'), danger = false, countdown = 0 }) {
   return new Promise(res => {
     const scrim = h('div', 'scrim'); const d = h('div', 'dialog glass');
     d.innerHTML = `<div class="ic">${icon('warn')}</div><h3>${esc(title)}</h3><p>${esc(body)}</p>` +
-      (countdown ? i18n('<div class="countdown" style="--cd:{1}s"><span>안전 확인</span><i></i></div>', { 1: countdown }) : '') +
+      (countdown ? `<div class="countdown" style="--cd:${countdown}s"><span>${t('deck.safetyCheck')}</span><i></i></div>` : '') +
       `<div class="row"><button class="btn ghost" data-v="0">${esc(cancelText)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-v="1">${esc(okText)}</button></div>`;
     const ok = d.querySelector('[data-v="1"]');
     if (countdown) { ok.disabled = true; ok.style.opacity = .5; setTimeout(() => { ok.disabled = false; ok.style.opacity = 1; }, countdown * 1000); }
@@ -151,54 +132,63 @@ function onLink(was) {
   if ($('#pair').dataset.mode === 'working' && S.link.paired) { /* paired → deck */ }
   if (!S.profile) { renderWaiting(); show('pair'); return; }
   show('deck'); drawTop(); drawOffline();
-  if (S.link.state === 'REVOKED' && !S.link.paired) dialog({ title: i18n('연결이 해제되었습니다'), body: i18n('PC에서 이 기기의 연결을 해제했습니다. 다시 사용하려면 새로 페어링해 주세요.'), okText: i18n('새로 페어링'), cancelText: i18n('닫기') }).then(v => { if (v) { call('unpair'); S.profile = null; renderPair(); show('pair'); } });
-  if (was && !was.canControl && S.link.canControl) refreshAllTiles();
+  if (was && was.canControl !== S.link.canControl && richFx()) { const tb = $('#deck .topbar'); if (tb) { tb.classList.remove('linkflash', 'ok', 'bad'); void tb.offsetWidth; tb.classList.add('linkflash', S.link.canControl ? 'ok' : 'bad'); } }
+  if (S.link.state === 'REVOKED' && !S.link.paired) dialog({ title: t('deck.thisDeviceWasUnpaired'), body: t('deck.thePCRemovedThisDevicePairIt'), okText: t('deck.pairAgain'), cancelText: t('deck.close') }).then(v => { if (v) { call('unpair'); S.profile = null; renderPair(); show('pair'); } });
+  if (was && !was.canControl && S.link.canControl) { refreshAllTiles(); setTimeout(() => checkUpdate(false), 1500); }
   if (was && was.canControl && !S.link.canControl) refreshAllTiles();
 }
 
 // ── pairing ──
 function renderPair(mode = 'intro', err = null) {
   const el = $('#pair'); el.dataset.mode = mode; el.innerHTML = '';
-  const hero = h('div', 'pair-hero', i18n('<div class="logo"><b></b><b></b><b></b><b></b></div><h1>TRAY CONTROL DECK</h1><p>PC와 같은 Wi‑Fi/LAN에서 바로 연결되는 무선 스트림덱</p>\n    <div class="chips"><span class="chip">{1}TLS 암호화</span><span class="chip">{2}외부 서버 없음</span><span class="chip">{3}회원가입 없음</span></div>', { 1: icon('shield'), 2: icon('wifi'), 3: icon('zap') }));
+  const hero = h('div', 'pair-hero', `<div class="logo"><b></b><b></b><b></b><b></b></div><h1>TRAY CONTROL DECK</h1><p>${t('deck.pair.tagline')}</p>
+    <div class="chips"><span class="chip">${icon('shield')}${t('deck.pair.tls')}</span><span class="chip">${icon('wifi')}${t('deck.pair.noServer')}</span><span class="chip">${icon('zap')}${t('deck.pair.noSignup')}</span></div>`);
   const card = h('div', 'pair-card glass');
   el.append(hero, card);
   if (mode === 'intro') {
-    card.innerHTML = i18n('<h2>처음 연결하기</h2><div class="steps">\n      <div class="step"><div class="n">1</div><div><b>PC에서 Studio 열기</b><span>연결 · 기기 → <b style="display:inline">QR 코드 만들기</b></span></div></div>\n      <div class="step"><div class="n">2</div><div><b>QR 스캔</b><span>120초 동안 한 번만 쓸 수 있는 일회용 코드입니다</span></div></div>\n      <div class="step"><div class="n">3</div><div><b>PC에서 승인</b><span>이후에는 앱을 열면 자동으로 연결됩니다</span></div></div></div>\n      <div class="actions"><button class="btn primary glow-pulse" id="bScan">{1}QR로 연결</button><button class="btn ghost" id="bManual">{2}수동 연결</button></div>\n      <div style="text-align:center;margin-top:12px"><button class="btn link" id="bDiag">연결 문제 진단</button></div>', { 1: icon('qr'), 2: icon('keyboard') });
+    card.innerHTML = `<h2>${t('deck.pair.introTitle')}</h2><div class="steps">
+      <div class="step"><div class="n">1</div><div><b>${t('deck.pair.step1Title')}</b><span>${t('deck.pair.step1Body', { link: `<b style="display:inline">${t('deck.pair.createQr')}</b>` })}</span></div></div>
+      <div class="step"><div class="n">2</div><div><b>${t('deck.pair.step2Title')}</b><span>${t('deck.pair.step2Body')}</span></div></div>
+      <div class="step"><div class="n">3</div><div><b>${t('deck.pair.step3Title')}</b><span>${t('deck.pair.step3Body')}</span></div></div></div>
+      <div class="actions"><button class="btn primary glow-pulse" id="bScan">${icon('qr')}${t('deck.pair.scanButton')}</button><button class="btn ghost" id="bManual">${icon('keyboard')}${t('deck.pair.manualButton')}</button></div>
+      <div style="text-align:center;margin-top:12px"><button class="btn link" id="bDiag">${t('deck.pair.diagnose')}</button></div>`;
     $('#bScan').onclick = async () => {
       const r = await callAsync('scanQr');
       if (!r || r.cancelled) return;
-      if (r.denied) { renderPair('manual', i18n('카메라 권한이 거부되었습니다. 수동 연결을 사용할 수 있습니다.')); return; }
+      if (r.denied) { renderPair('manual', t('deck.pair.cameraDenied')); return; }
       startPair(() => callAsync('pair', r.text));
     };
     $('#bManual').onclick = () => renderPair('manual');
     $('#bDiag').onclick = openDiagnostics;
   } else if (mode === 'manual') {
-    card.innerHTML = i18n('<h2>수동 연결</h2><p style="color:var(--dim);font-size:13px;margin:-8px 0 18px;line-height:1.5">PC Studio → 연결 → QR 아래 \'수동 연결 정보\'를 입력합니다. IP만으로는 인증하지 않고 보안 지문으로 PC를 확인합니다.</p>\n      <label class="field"><span>PC 주소</span><input id="mAddr" inputmode="decimal" placeholder="192.168.0.10"></label>\n      <label class="field"><span>포트</span><input id="mPort" inputmode="numeric" value="43728"></label>\n      <label class="field"><span>보안 지문 (26자)</span><input id="mFp" autocapitalize="characters" spellcheck="false"></label>\n      <label class="field"><span>일회용 코드</span><input id="mCode" autocapitalize="characters" placeholder="XXXXX-XXXXX" spellcheck="false"></label>\n      <div class="actions"><button class="btn primary" id="mGo">{1}안전하게 연결</button><button class="btn ghost" id="mBack">{2}뒤로</button></div>', { 1: icon('shield'), 2: icon('back') });
+    card.innerHTML = `<h2>${t('deck.pair.manualTitle')}</h2><p style="color:var(--dim);font-size:13px;margin:-8px 0 18px;line-height:1.5">${t('deck.pair.manualBody')}</p>
+      <label class="field"><span>${t('deck.pair.addressLabel')}</span><input id="mAddr" inputmode="decimal" placeholder="192.168.0.10"></label>
+      <label class="field"><span>${t('deck.pair.portLabel')}</span><input id="mPort" inputmode="numeric" value="43728"></label>
+      <label class="field"><span>${t('deck.pair.fingerprintLabel')}</span><input id="mFp" autocapitalize="characters" spellcheck="false"></label>
+      <label class="field"><span>${t('deck.pair.codeLabel')}</span><input id="mCode" autocapitalize="characters" placeholder="XXXXX-XXXXX" spellcheck="false"></label>
+      <div class="actions"><button class="btn primary" id="mGo">${icon('shield')}${t('deck.pair.connectSecurely')}</button><button class="btn ghost" id="mBack">${icon('back')}${t('deck.pair.back')}</button></div>`;
     $('#mBack').onclick = () => renderPair();
     $('#mGo').onclick = () => {
       const a = $('#mAddr').value.trim(), p = parseInt($('#mPort').value) || 43728, f = $('#mFp').value.trim(), c = $('#mCode').value.trim();
-      if (!a || f.length < 20 || c.replace(/[^0-9A-Za-z]/g, '').length < 10) { toast(i18n('주소, 26자 보안 지문, 10자리 코드를 모두 입력해 주세요'), 'warn'); return; }
+      if (!a || f.length < 20 || c.replace(/[^0-9A-Za-z]/g, '').length < 10) { toast(t('deck.pair.manualIncomplete'), 'warn'); return; }
       startPair(() => callAsync('pairManual', a, p, f, c));
     };
   } else if (mode === 'working') {
-    card.innerHTML = i18n('<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p id="pairStatus">PC에 연결하는 중…</p><span style="color:var(--dim);font-size:13px;margin-top:6px">PC 화면에 승인 창이 뜨면 \'예\'를 눌러 주세요</span></div>');
+    card.innerHTML = `<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p id="pairStatus">${t('deck.pair.connecting')}</p><span style="color:var(--dim);font-size:13px;margin-top:6px">${t('deck.pair.approveHint')}</span></div>`;
   }
   if (err) card.append(h('div', 'banner', esc(err)));
 }
 async function startPair(fn) {
   renderPair('working');
   const r = await fn();
-  if (!r || !r.ok) renderPair('intro', r?.message || r?.code || i18n('연결하지 못했습니다'));
-  else { toast(i18n('연결되었습니다 · 조작대를 받아오는 중'), ''); call('haptic', 'confirm'); }
+  if (!r || !r.ok) renderPair('intro', r?.message || r?.code || t('deck.pair.failed'));
+  else { toast(t('deck.pair.connectedLoading'), ''); call('haptic', 'confirm'); }
 }
 function renderWaiting() {
   const el = $('#pair'); el.dataset.mode = 'waiting'; el.innerHTML = '';
-  const detail = S.link.error?.message
-    || (S.sync ? `${S.sync.phase} ${Math.round(S.sync.received / 1024)} / ${Math.round(S.sync.total / 1024)} KiB` : i18n('PC에서 조작대를 받아오는 중입니다'));
-  const card = h('div', 'pair-card glass');
-  card.innerHTML = i18n('<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p>{1}</p><span style="color:var(--dim);font-size:13px;margin-top:6px">{2}</span></div><div class="actions"><button class="btn primary" id="wRetry"></button><button class="btn ghost" id="wDiag"></button></div>', { 1: esc(linkLabel()), 2: esc(detail) });
-  $('#wRetry').append(icon('refresh'), i18n('다시 연결'));
-  $('#wDiag').append(icon('activity'), i18n('연결 진단'));
+  const card = h('div', 'pair-card glass', `<div class="working"><div class="orbit"><i></i><i></i><i></i><b></b></div><p>${esc(linkLabel() || t('deck.pair.connecting'))}</p>
+    <span style="color:var(--dim);font-size:13px;margin-top:6px">${esc(S.link.error?.message || (S.sync ? `${S.sync.phase} ${Math.round(S.sync.received / 1024)} / ${Math.round(S.sync.total / 1024)} KiB` : t('deck.pair.receivingDeck')))}</span></div>
+    <div class="actions"><button class="btn primary" id="wRetry">${icon('refresh')}${t('deck.pair.reconnect')}</button><button class="btn ghost" id="wDiag">${icon('activity')}${t('deck.pair.diagnoseShort')}</button></div>`);
   el.append(h('div', 'pair-hero', `<div class="logo spin"><b></b><b></b><b></b><b></b></div><h1>${esc(S.link.host || 'TRAY')}</h1>`), card);
   $('#wRetry').onclick = () => call('retry'); $('#wDiag').onclick = openDiagnostics;
 }
@@ -214,15 +204,41 @@ function themeOf(id) {
 }
 const lowPower = () => !!(S.prefs.reduceMotion || (S.device.thermal ?? 0) >= 3 || (!S.device.charging && (S.device.battery ?? 100) <= 15));
 let pageFx = null;
+/** Rich motion allowed? (not reduced-motion, not graphics saver, animation level not none/light) */
+const richFx = () => !document.documentElement.classList.contains('rm') && !document.documentElement.classList.contains('gfx-saver') && !['none', 'light'].includes(S.profile?.settings?.animationLevel);
+// performance guard: the fx controller reports its level; saver/static also turns off blur + CSS loops
+function onGfx(level, stats) {
+  S.gfx = { level, ...stats };
+  document.documentElement.classList.toggle('gfx-saver', level === 'saver' || level === 'static' || S.prefs.gfx === 'saver');
+  const el = document.getElementById('gfxNow'); if (el) el.textContent = gfxText();
+}
+
+// Link state comes from the native side as a code; the label is translated here so it follows the
+// language chosen in the app, not the language the APK was built in.
+function linkLabel() {
+  const k = { OFFLINE: 'deck.link.offline', CONNECTING: 'deck.link.connecting', SYNCING: 'deck.link.syncing', ONLINE: 'deck.link.online', PAUSED: 'deck.link.paused', REVOKED: 'deck.link.revoked', ERROR: 'deck.link.error' }[S.link.state];
+  return k ? t(k) : (S.link.state || '');
+}
+
+const GFX_KO = { max: t('deck.gfx.max'), balanced: t('deck.gfx.balanced'), saver: t('deck.gfx.saver'), static: t('deck.gfx.static') };
+function gfxText() { const g = S.gfx; return g ? t('deck.gfx.current', { level: GFX_KO[g.level] || g.level, extra: g.fps ? t('deck.gfx.fpsCost', { fps: g.fps, cost: g.cost }) : '' }) : t('deck.gfx.notMeasured'); }
 function startPageFx(i) {
   pageFx?.destroy(); pageFx = null;
   const el = track?.children[i]; if (!el || !el._theme) return;
   const t = el._theme;
   if (t.fx.background === 'none' && !t.fx.assetHash && t.fx.overlay === 'none') return;
-  pageFx = createFx(el, t, { assetUrl: h => '/files/' + h, isVideo: h => (S.profile?.assetMime?.[h] || '').startsWith('video/'), lowPower: lowPower(), reduced: document.documentElement.classList.contains('rm'), maxFps: 45 });
+  pageFx = createFx(el, t, { assetUrl: h => '/files/' + h, isVideo: h => (S.profile?.assetMime?.[h] || '').startsWith('video/'), lowPower: lowPower(), reduced: document.documentElement.classList.contains('rm'),
+    quality: S.prefs.gfx || 'auto', onQuality: onGfx });
   (el.querySelector('.scroller') || el.querySelector('.grid'))?.before(pageFx.layer);
   pageFx.start();
 }
+// gyro parallax: the animated background drifts opposite to the device tilt (rich motion only)
+let gyro = { x: 0, y: 0, raf: 0 };
+window.addEventListener('deviceorientation', e => {
+  if (!richFx() || e.beta == null) return;
+  gyro.x = Math.max(-1, Math.min(1, (e.gamma || 0) / 25)); gyro.y = Math.max(-1, Math.min(1, ((e.beta || 0) - 40) / 25));
+  if (!gyro.raf) gyro.raf = requestAnimationFrame(() => { gyro.raf = 0; const d = document.getElementById('deck'); d?.style.setProperty('--gx', gyro.x.toFixed(3)); d?.style.setProperty('--gy', gyro.y.toFixed(3)); });
+}, { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pageFx?.stop(); else if (!S.ambient) pageFx?.start(); });
 let PHONE = new URLSearchParams(location.search).get('form') === 'phone'; // set from the native build flavour at boot (?form= only for previews)
 if (PHONE) document.documentElement.classList.add('phone');
@@ -238,9 +254,10 @@ function buildDeck() {
   applyMotion(); lastPortrait = portrait();
   const el = $('#deck'); el.innerHTML = '';
   for (const [, set] of listeners.tele) set.clear();
+  for (const r of tileRegistry.values()) clearInterval(r.timer); // widget/clock intervals of the previous build
   tileRegistry.clear();
   if (!S.profile) return;
-  el.append(h('div', 'topbar glass', ''), h('div', 'offline hidden', ''), h('div', 'syncbar hidden', '<i></i>'));
+  el.append(h('div', 'topbar glass', ''), h('div', 'updbar hidden', ''), h('div', 'offline hidden', ''), h('div', 'syncbar hidden', '<i></i>'));
   viewport = h('div', 'viewport'); track = h('div', 'track'); viewport.append(track); el.append(viewport, h('div', 'dots'));
   const ps = pages();
   ps.forEach((pg, pi) => track.append(buildPage(pg, pi)));
@@ -248,7 +265,7 @@ function buildDeck() {
   S.page = Math.max(0, ps.findIndex(p => p.pageId === want));
   goTo(S.page, false);
   attachPager();
-  drawTop(); drawOffline(); drawSync();
+  drawTop(); drawOffline(); drawSync(); paintUpdateBanner();
   show('deck');
   resubscribe();
   armIdle();
@@ -303,6 +320,29 @@ function buildPhonePage(page, pg, t, grid) {
   return page;
 }
 
+/** Success confetti in the theme's colours (DOM particles, auto-removed). */
+function confetti(el) {
+  const th = el.closest('.page')?._theme, cols = th ? [th.tokens.accent, th.tokens.accent2 || '#fff', th.tokens.accent3 || th.tokens.success, '#ffffff'] : ['#5b8cff', '#3fd6e0', '#b26bff', '#fff'];
+  const box = h('div', 'confetti');
+  for (let k = 0; k < 22; k++) { const i = h('i'); const a = Math.random() * Math.PI * 2, d = 40 + Math.random() * 90;
+    i.style.cssText = `--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - 30}px;--r:${Math.random() * 720 - 360}deg;background:${cols[k % cols.length]};animation-delay:${Math.random() * 60}ms;width:${4 + Math.random() * 5}px;height:${6 + Math.random() * 8}px`; box.append(i); }
+  el.append(box); setTimeout(() => box.remove(), 1200);
+}
+
+/** Advanced per-tile look (v1.3): gradient, border, radius, icon size, label position/weight, badge, idle override. */
+function applyTileLook(el, st) {
+  const S2 = el.style;
+  if (st.background2) S2.setProperty('--tbg', `linear-gradient(${st.gradientAngle ?? 135}deg, ${st.background || 'var(--td-surface, var(--surface-solid))'}, ${st.background2})`);
+  if (st.borderColor || (st.borderWidth ?? -1) >= 0) { S2.borderStyle = 'solid'; if (st.borderColor) S2.borderColor = st.borderColor; if ((st.borderWidth ?? -1) >= 0) S2.borderWidth = st.borderWidth + 'px'; }
+  if ((st.radius ?? -1) >= 0) S2.borderRadius = st.radius + 'px';
+  S2.setProperty('--is', st.iconScale ?? 1); S2.setProperty('--tfw', st.fontWeight ?? 700);
+  el.classList.toggle('lp-top', st.labelPos === 'top'); el.classList.toggle('lp-bottom', st.labelPos === 'bottom');
+  if (st.idle) el.dataset.idle = st.idle;
+  if (st.badge) el.append(Object.assign(h('span', 'tbadge'), { textContent: st.badge.slice(0, 8) }));
+}
+/** Theme with the tile's press override applied (for press effects). */
+function tileTheme(el, tile) { const th = el.closest('.page')?._theme; return th && tile?.style?.press ? { ...th, motion: { ...th.motion, press: tile.style.press } } : th; }
+
 function tileShell(tile, i) {
   const el = h('div', 'tile tdt'); el.style.setProperty('--i', i); fxEnter(el, i);
   el.append(h('span', 'tdidle'));
@@ -310,6 +350,7 @@ function tileShell(tile, i) {
   if (tile.style?.background) el.style.setProperty('--tbg', tile.style.background);
   if (tile.style?.foreground) el.style.setProperty('--tfg', tile.style.foreground);
   el.style.setProperty('--tfs', tile.style?.fontScale ?? 1);
+  applyTileLook(el, tile.style || {});
   el.setAttribute('aria-label', tile.a11yLabel || tile.label);
   const inn = h('div', 'in'); el.append(inn);
   return { el, inn };
@@ -329,6 +370,11 @@ function buildTile(tile, i, theme) {
     case 'video': buildVideo(reg, inn); break;
     case 'image': buildImage(reg, inn); break;
     case 'clock': buildClock(reg, inn); break;
+    case 'timer': buildTimer(reg, inn); break;
+    case 'note': buildNote(reg, inn); break;
+    case 'weather': buildWeather(reg, inn); break;
+    case 'calendar': buildCalendar(reg, inn); break;
+    case 'slideshow': buildSlideshow(reg, inn); break;
     case 'nowPlaying': buildNowPlaying(reg, inn); break;
     case 'visualizer': buildVisualizer(reg, inn); break;
     default: inn.innerHTML = `<div class="empty">${esc(tile.label)}</div>`;
@@ -350,24 +396,32 @@ function buildAction(reg, inn) {
   const iconRef = tile.iconRef || '';
   if (img && tile.style.imageMode !== 'icon') { el.prepend(Object.assign(h('img', 'cover'), { src: img, style: `opacity:${tile.style.imageOpacity ?? 1}` }), h('div', 'shade')); }
   const ico = iconRef.startsWith('asset:') ? `<img src="/files/${iconRef.slice(6)}">` : (img && tile.style.imageMode === 'icon') ? `<img src="${img}">` : icon(iconRef);
-  inn.innerHTML = i18n('<div class="ico tdi">{1}</div>{2}<div class="badge-off">{3}</div>', { 1: ico, 2: tile.style?.showLabel !== false ? `<div class="lbl tdl">${esc(tile.label)}</div>` : '', 3: esc(i18n('오프라인')) });
+  inn.innerHTML = `<div class="ico tdi">${ico}</div>${tile.style?.showLabel !== false ? `<div class="lbl tdl">${esc(tile.label)}</div>` : ''}<div class="badge-off">${t('deck.offline.badge')}</div>`;
   const status = h('div', 'status'); el.append(status);
   let lastRun = null;
   reg.update = () => {
     const tap = action(tile.bindings?.tap?.actionId);
     const local = tap && ['deck.page', 'deck.ambient', 'pc.wake'].includes(tap.type);
     el.classList.toggle('disabled', !S.link.canControl && !local);
-    el.classList.toggle('active', stateActive(tile.stateKey));
+    const act = stateActive(tile.stateKey); el.classList.toggle('active', act);
+    const ss = tile.style?.states?.ACTIVE;
+    if (ss) { // state-driven look: colour, icon and label swap while ACTIVE (e.g. muted → red mic-off)
+      el.style.setProperty('--ta', act && ss.accent ? ss.accent : (tile.style?.accent || ''));
+      if (!tile.style?.accent && !(act && ss.accent)) el.style.removeProperty('--ta');
+      if (ss.background) el.style.setProperty('--tbg', act ? ss.background : (tile.style?.background || '')), (!act && !tile.style?.background) && el.style.removeProperty('--tbg');
+      const ic = el.querySelector('.ico'); if (ic && ss.iconRef && !ic.querySelector('img')) ic.innerHTML = icon(act ? ss.iconRef : (tile.iconRef || ''));
+      const lb = el.querySelector('.lbl'); if (lb && ss.label) lb.textContent = act ? ss.label : tile.label;
+    }
     const run = S.runs[tile.tileId];
     if (run === lastRun) return; lastRun = run;
     el.classList.remove('running', 'fail'); status.innerHTML = ''; el.querySelector('.err')?.remove();
     if (!run) return;
     if (run.state === 'PENDING') status.innerHTML = '<div class="spin"></div>';
     else if (run.state === 'RUNNING') { el.classList.add('running'); status.innerHTML = '<div class="spin"></div>'; }
-    else if (run.state === 'SUCCESS') { status.innerHTML = icon('ok'); const b = h('div', 'burst'); el.append(b); setTimeout(() => b.remove(), 800); call('haptic', 'confirm'); }
+    else if (run.state === 'SUCCESS') { status.innerHTML = icon('ok'); const b = h('div', 'burst'); el.append(b); setTimeout(() => b.remove(), 800); call('haptic', tap?.type === 'macro.run' ? 'macro' : 'confirm'); if (richFx()) confetti(el); }
     else if (run.state === 'FAILED' || run.state === 'UNKNOWN') {
       status.innerHTML = icon(run.state === 'FAILED' ? 'fail' : 'unknown');
-      void el.offsetWidth; el.classList.add('fail');
+      void el.offsetWidth; el.classList.add('fail'); if (richFx()) { el.classList.remove('tdp-glitching'); void el.offsetWidth; el.classList.add('tdp-glitching'); setTimeout(() => el.classList.remove('tdp-glitching'), 420); }
       el.append(h('div', `err ${run.state === 'UNKNOWN' ? 'warn' : ''}`, esc((run.message || run.code || '').split('\n')[0])));
       call('haptic', 'reject');
     }
@@ -382,19 +436,21 @@ function gestures(el, tile, cb) {
   el.addEventListener('pointerdown', e => {
     if (pager.swiping) return;
     down = { x: e.clientX, y: e.clientY, id: e.pointerId, fired: false };
+    if (richFx()) { const r = el.getBoundingClientRect(); el.style.setProperty('--rx', (((e.clientY - r.top) / r.height - .5) * -14).toFixed(1) + 'deg'); el.style.setProperty('--ry', (((e.clientX - r.left) / r.width - .5) * 14).toFixed(1) + 'deg'); }
     el.classList.add('pressed');
-    const th = el.closest('.page')?._theme; if (th) fxPress(el, e.clientX, e.clientY, th); pageFx?.touch(e.clientX, e.clientY);
+    if (hasLong && richFx()) { el.querySelector('.lpring')?.remove(); const ring = h('span', 'lpring'); ring.style.setProperty('--lp', LP + 'ms'); el.append(ring); }
+    const th = tileTheme(el, tile); if (th) fxPress(el, e.clientX, e.clientY, th); pageFx?.touch(e.clientX, e.clientY);
     if (waitSecond) { clearTimeout(waitSecond); waitSecond = null; down.second = true; }
-    if (hasLong) lpTimer = setTimeout(() => { if (down) { down.fired = true; el.classList.remove('pressed'); call('haptic', 'long'); cb('longPress', e); } }, LP);
+    if (hasLong) lpTimer = setTimeout(() => { if (down) { down.fired = true; el.classList.remove('pressed'); el.querySelector('.lpring')?.classList.add('full'); setTimeout(() => el.querySelector('.lpring')?.remove(), 450); call('haptic', 'long'); cb('longPress', e); } }, LP);
   });
-  const cancel = () => { clearTimeout(lpTimer); el.classList.remove('pressed'); down = null; };
+  const cancel = () => { clearTimeout(lpTimer); el.classList.remove('pressed'); el.querySelector('.lpring')?.remove(); down = null; };
   el.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) cancel(); });
   el.addEventListener('pointercancel', cancel);
   el.addEventListener('pointerleave', cancel);
   el._cancelPress = cancel;
   el.addEventListener('pointerup', e => {
     if (!down) return;
-    clearTimeout(lpTimer); el.classList.remove('pressed');
+    clearTimeout(lpTimer); el.classList.remove('pressed'); if (!down.fired) el.querySelector('.lpring')?.remove();
     const d = down; down = null;
     if (d.fired) return;
     if (d.second) { cb('doubleTap', e); return; }
@@ -410,10 +466,11 @@ async function onGesture(tile, g) {
   if (a.type === 'deck.page') { const t = a.args?.pageId || 'home'; t === 'next' ? goTo(S.page + 1) : t === 'prev' ? goTo(S.page - 1) : goToId(t === 'home' ? S.profile.homePageId : t); return; }
   if (a.type === 'deck.ambient') { enterAmbient(); return; }
   if (a.type === 'pc.wake') { wake(); return; }
-  if (!S.link.canControl) { toast(i18n('PC와 연결되어 있지 않아 실행하지 않았습니다 (명령은 저장되지 않습니다)'), 'warn'); return; }
+  if (!S.link.canControl) { toast(t('deck.action.notConnected'), 'warn'); return; }
   if (a.confirm || a.riskClass === 'high') {
-    const msg = { 'pc.shutdown': i18n('PC를 {1}초 후 종료합니다. 저장하지 않은 문서가 있으면 Windows가 막을 수 있으며 \'종료 취소\'로 취소할 수 있습니다.', { 1: Math.max(10, a.countdownSec || 10) }),
-      'pc.restart': i18n('PC를 {1}초 후 재부팅합니다. \'종료 취소\'로 취소할 수 있습니다.', { 1: Math.max(10, a.countdownSec || 10) }), 'pc.sleep': i18n('PC를 절전 모드로 전환합니다. 연결이 끊어집니다.'), 'pc.lock': i18n('PC를 잠급니다.') }[a.type] || i18n('이 동작을 실행할까요?');
+    const secs = Math.max(10, a.countdownSec || 10);
+    const msg = { 'pc.shutdown': t('deck.action.shutdown', { seconds: secs }),
+      'pc.restart': t('deck.action.restart', { seconds: secs }), 'pc.sleep': t('deck.action.sleep'), 'pc.lock': t('deck.action.lock') }[a.type] || t('deck.action.confirmGeneric');
     if (!await dialog({ title: a.name || a.type, body: msg, danger: a.riskClass === 'high', countdown: a.riskClass === 'high' ? 2 : 0 })) return;
     call('invoke', tile.tileId, g, true); return;
   }
@@ -421,10 +478,10 @@ async function onGesture(tile, g) {
 }
 
 async function wake() {
-  if (!await dialog({ title: i18n('PC 켜기 (Wake‑on‑LAN)'), body: i18n('등록된 PC 네트워크 카드로 매직 패킷을 보냅니다. 패킷 전송은 부팅 성공이 아니며, 실제 인증 연결이 확인될 때만 "온라인"으로 표시합니다.'), okText: i18n('보내기') })) return;
-  const r = await callAsync('wake'); toast(r?.text || i18n('전송했습니다'));
+  if (!await dialog({ title: t('deck.wake.title'), body: t('deck.wake.body'), okText: t('deck.wake.send') })) return;
+  const r = await callAsync('wake'); toast(r?.text || t('deck.wake.sent'));
   const o = await callAsync('awaitOnline', 120000);
-  toast(o?.online ? i18n('PC 온라인 확인됨 (인증된 연결 성공)') : i18n('PC 켜짐 미확인 — BIOS/NIC Wake‑on‑LAN 설정과 같은 LAN인지 확인해 주세요'), o?.online ? '' : 'warn');
+  toast(o?.online ? t('deck.wake.onlineConfirmed') : t('deck.wake.unconfirmed'), o?.online ? '' : 'warn');
 }
 
 // ── sensor tile ──
@@ -470,12 +527,21 @@ function buildSensor(reg, inn) {
   let shown = null;
   reg.update = () => {
     const v = S.tele[id] || { v: null, s: S.catalog[id] ? 'WAITING' : (Object.keys(S.catalog).length ? 'UNSUPPORTED' : 'WAITING') };
+    reg.el.classList.toggle('warnhot', tile.sensor?.warn != null && v.v != null && v.v >= tile.sensor.warn);
     const status = v.s || 'OK'; const meta = S.catalog[id] || {}; const unit = c.unit ?? meta.unit ?? '';
     const warn = c.warn != null && status === 'OK' && v.v != null && v.v >= c.warn;
     st.innerHTML = status === 'STALE' || status === 'DISCONNECTED' ? icon('clock') : '';
     st.style.cssText = 'width:13px;height:13px;color:var(--warn)';
     const frac = status === 'OK' && v.v != null && c.max != null ? clamp((v.v - (c.min ?? 0)) / (c.max - (c.min ?? 0)), 0, 1) : null;
     const setVal = txt => { val.textContent = txt; val.classList.toggle('na', status !== 'OK'); val.classList.toggle('warn', warn); };
+    // text sensors (OBS scene, song title, artist …) show the text the engine sent, never a fake number
+    if (meta.kind === 'text') {
+      shown = null;
+      setVal(status === 'OK' && v.t ? String(v.t).slice(0, 40) : status === 'OK' ? '—' : fmt(null, unit, c.decimals ?? 0, status));
+      const st2 = inn.querySelector('.st'); if (st2) st2.innerHTML = '';
+      if (disp === 'gauge' || disp === 'semigauge') body.querySelector('.val').style.strokeDashoffset = 100;
+      return;
+    }
     // count-up animation of the displayed number (display only; data unchanged)
     if (status === 'OK' && v.v != null && typeof v.v === 'number' && !document.documentElement.classList.contains('rm')) {
       const from = shown ?? v.v, to = v.v, t0 = performance.now();
@@ -515,7 +581,7 @@ function controlValue(tile) {
 }
 function captureDrag(el, { start, move, end }) {
   el.addEventListener('pointerdown', e => {
-    if (!S.link.canControl) { toast(i18n('PC와 연결되어 있지 않습니다'), 'warn'); return; }
+    if (!S.link.canControl) { toast(t('deck.thePCIsNotConnected'), 'warn'); return; }
     e.stopPropagation(); el.setPointerCapture(e.pointerId); el._drag = true; start(e);
   });
   el.addEventListener('pointermove', e => { if (el._drag) { e.stopPropagation(); move(e); } });
@@ -531,7 +597,7 @@ function buildSlider(reg, inn) {
     const f = v == null ? 0 : clamp((v - c.min) / (c.max - c.min), 0, 1);
     ctl.querySelector('.fill').style[vert ? 'height' : 'width'] = f * 100 + '%';
     const k = ctl.querySelector('.knobline'); k.style[vert ? 'bottom' : 'left'] = `calc(${f * 100}% - 2px)`;
-    inn.querySelector('.sv').textContent = v == null ? '—' : Math.round(v);
+    const svEl = inn.querySelector('.sv'), nv = v == null ? '—' : String(Math.round(v)); if (svEl.textContent !== nv) { svEl.textContent = nv; if (richFx()) { svEl.classList.remove('bump'); void svEl.offsetWidth; svEl.classList.add('bump'); } }
   };
   const valAt = e => { const r = ctl.getBoundingClientRect(); const f = vert ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width; let v = c.min + clamp(f, 0, 1) * (c.max - c.min); if (c.step > 0) v = c.min + Math.round((v - c.min) / c.step) * c.step; return v; };
   captureDrag(ctl, {
@@ -557,7 +623,7 @@ function buildDial(reg, inn) {
 }
 function buildJoystick(reg, inn) {
   const { tile } = reg; const c = tile.control;
-  inn.innerHTML = `<div class="s-head"><span class="t">${esc(tile.label)} · ${c.target === 'arrows' ? i18n('방향키') : i18n('마우스')}</span></div>`;
+  inn.innerHTML = `<div class="s-head"><span class="t">${esc(tile.label)} · ${c.target === 'arrows' ? t('deck.control.arrows') : t('deck.control.mouse')}</span></div>`;
   const j = h('div', 'joy', '<div class="base"><div class="knob"></div></div>'); inn.append(j);
   const knob = j.querySelector('.knob'), base = j.querySelector('.base');
   let x = 0, y = 0, beat = null;
@@ -571,10 +637,10 @@ function buildJoystick(reg, inn) {
 function buildTouchpad(reg, inn) {
   const { tile } = reg;
   inn.innerHTML = `<div class="s-head"><span class="t">${esc(tile.label)}</span></div>`;
-  const pad = h('div', 'pad', i18n('1손가락: 이동 · 탭<br>2손가락: 스크롤 · 우클릭')); inn.append(pad);
+  const pad = h('div', 'pad', t('deck.touchpad.hint')); inn.append(pad);
   const pts = new Map(); let t0 = 0, moved = 0, maxP = 0, acc = { x: 0, y: 0, s: 0 }, last = 0, dot = null;
   pad.addEventListener('pointerdown', e => {
-    if (!S.link.canControl) { toast(i18n('PC와 연결되어 있지 않습니다'), 'warn'); return; }
+    if (!S.link.canControl) { toast(t('deck.thePCIsNotConnected'), 'warn'); return; }
     e.stopPropagation(); pad.setPointerCapture(e.pointerId);
     if (!pts.size) { t0 = performance.now(); moved = 0; maxP = 0; dot = h('div', 'touchdot'); pad.append(dot); }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); maxP = Math.max(maxP, pts.size);
@@ -593,10 +659,10 @@ function buildTouchpad(reg, inn) {
 // ── media tiles ──
 function buildVideo(reg, inn) {
   const { tile, el } = reg; const m = tile.media || {};
-  if (!m.assetHash) { inn.innerHTML = i18n('<div class="empty">영상 동기화 필요</div>'); return; }
+  if (!m.assetHash) { inn.innerHTML = `<div class="empty">${t('deck.video.needsSync')}</div>`; return; }
   const v = Object.assign(h('video'), { src: '/files/' + m.assetHash, muted: m.muted !== false, loop: m.loop !== false && m.mode === 'tileLoop', playsInline: true, preload: 'metadata' });
   if (m.posterHash) v.poster = '/files/' + m.posterHash;
-  v.onerror = () => { v.remove(); inn.innerHTML = i18n('<div class="empty">{1}<br>이 기기에서 재생할 수 없는 영상 형식입니다<br>(H.264/AAC MP4 권장)</div>', { 1: icon('warn') }); };
+  v.onerror = () => { v.remove(); inn.innerHTML = `<div class="empty">${icon('warn')}<br>${t('deck.video.unsupported')}<br>${t('deck.video.codecHint')}</div>`; };
   el.prepend(v);
   if (m.mode !== 'tileLoop') {
     inn.innerHTML = `<div style="margin:auto;width:56px;height:56px;color:#fff;filter:drop-shadow(0 4px 20px var(--ta))">${icon('play')}</div><div class="lbl" style="text-align:center">${esc(tile.label)}</div>`;
@@ -607,7 +673,7 @@ function buildVideo(reg, inn) {
 }
 function buildImage(reg, inn) {
   const { tile, el } = reg;
-  if (!tile.style?.imageHash) { inn.innerHTML = `<div class="empty">${esc(tile.label || i18n('이미지 없음'))}</div>`; return; }
+  if (!tile.style?.imageHash) { inn.innerHTML = `<div class="empty">${esc(tile.label || t('deck.image.none'))}</div>`; return; }
   el.prepend(Object.assign(h('img', 'cover'), { src: '/files/' + tile.style.imageHash, style: `object-fit:${tile.style.imageMode === 'fit' ? 'contain' : 'cover'};opacity:${tile.style.imageOpacity ?? 1}` }));
   if (tile.style.showLabel !== false && tile.label) inn.innerHTML = `<div class="lbl" style="margin-top:auto;color:#fff;text-shadow:0 2px 8px #000">${esc(tile.label)}</div>`;
 }
@@ -619,34 +685,146 @@ function buildClock(reg, inn) {
   const tick = () => { const d = new Date(); const s = d.toTimeString().slice(0, 5); if (s !== prev) { inn.querySelector('.hm').innerHTML = digits(s, prev); prev = s; } inn.querySelector('.dt').textContent = d.toLocaleDateString(locale(), { month: 'long', day: 'numeric', weekday: 'long' }); };
   tick(); reg.timer = setInterval(tick, 1000);
 }
+// ───────────────────────── widgets (run on the tablet; work while the PC is offline) ─────────────────────────
+// Timer state survives page rebuilds (profile sync) but not an app restart — it is a local convenience, not PC state.
+const TIMERS = new Map();
+function buildTimer(reg, inn) {
+  const { tile, el } = reg, w = tile.widget || {}, mode = w.timerMode || 'countdown';
+  el.classList.add('widget', 'timer');
+  const work = (w.workMin || 25) * 60, brk = (w.breakMin || 5) * 60, lbrk = (w.longBreakMin || 15) * 60, rounds = w.rounds || 4;
+  const st = TIMERS.get(tile.tileId) || { running: false, base: 0, at: 0, phase: 'work', round: 1 };
+  TIMERS.set(tile.tileId, st);
+  const total = () => mode === 'stopwatch' ? 0 : mode === 'pomodoro' ? (st.phase === 'work' ? work : st.phase === 'long' ? lbrk : brk) : (w.durationSec || 300);
+  const elapsed = () => st.base + (st.running ? (Date.now() - st.at) / 1000 : 0);
+  const R = 46, C = 2 * Math.PI * R;
+  inn.innerHTML = `<div class="tm-ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="${R}"/><circle class="fg" cx="50" cy="50" r="${R}" stroke-dasharray="${C}"/></svg>
+    <div class="tm-mid"><div class="tm-time"></div><div class="tm-sub"></div></div></div>
+    <div class="tm-btns"><button class="ctl tm-go"></button><button class="ctl tm-reset">${icon('refresh')}</button></div>`;
+  const $t = inn.querySelector('.tm-time'), $s = inn.querySelector('.tm-sub'), $fg = inn.querySelector('.fg'), $go = inn.querySelector('.tm-go');
+  const fmtT = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(x).padStart(2, '0'); };
+  const draw = () => {
+    const T = total(), e = elapsed();
+    if (T && e >= T && st.running) finish();
+    const left = T ? Math.max(0, T - elapsed()) : elapsed();
+    $t.textContent = fmtT(left);
+    $s.textContent = mode === 'stopwatch' ? t('deck.timer.title') : mode === 'pomodoro' ? `${st.phase === 'work' ? t('deck.timer.focus') : st.phase === 'long' ? t('deck.timer.longBreak') : t('deck.timer.break')} · ${st.round}/${rounds}` : t('deck.timer');
+    $fg.style.strokeDashoffset = T ? C * (elapsed() / T) : C * (1 - (elapsed() % 60) / 60);
+    $go.innerHTML = icon(st.running ? 'pause' : 'play');
+    el.classList.toggle('running-timer', st.running); el.classList.toggle('brk', mode === 'pomodoro' && st.phase !== 'work');
+  };
+  function finish() {
+    st.running = false; st.base = total();
+    el.classList.remove('tm-done'); void el.offsetWidth; el.classList.add('tm-done'); setTimeout(() => el.classList.remove('tm-done'), 3200);
+    call('haptic', 'confirm'); setTimeout(() => call('haptic', 'confirm'), 350); setTimeout(() => call('haptic', 'confirm'), 700);
+    const th = el.closest('.page')?._theme; if (th) fxPress(el, null, null, th);
+    if (mode === 'pomodoro') {
+      const next = st.phase === 'work' ? (st.round % rounds === 0 ? 'long' : 'break') : 'work';
+      if (next === 'work') st.round = st.round % rounds + 1;
+      toast(next === 'work' ? t('deck.timer.breakOver') : next === 'long' ? t('deck.timer.roundsDone', { rounds }) : t('deck.timer.focusOver'));
+      st.phase = next; st.base = 0; st.running = true; st.at = Date.now(); // phases chain automatically
+    } else toast(t('deck.timer.done', { label: tile.label || t('deck.timer.title') }));
+    if (w.onFinishActionId && S.link.canControl) call('invoke', tile.tileId, 'timerEnd', false);
+  }
+  $go.onclick = e => { e.stopPropagation(); if (st.running) { st.base = elapsed(); st.running = false; } else { if (total() && st.base >= total()) st.base = 0; st.at = Date.now(); st.running = true; } call('haptic', 'tick'); draw(); };
+  inn.querySelector('.tm-reset').onclick = e => { e.stopPropagation(); Object.assign(st, { running: false, base: 0, phase: 'work', round: 1 }); call('haptic', 'tick'); draw(); };
+  for (const b of inn.querySelectorAll('.tm-btns button')) b.addEventListener('pointerdown', e => e.stopPropagation());
+  draw(); reg.timer = setInterval(draw, 250);
+}
+function buildNote(reg, inn) {
+  const w = reg.tile.widget || {};
+  reg.el.classList.add('widget', 'note');
+  // tiny, safe markdown: # heading, - bullet, [ ] / [x] checklist, **bold** (text is escaped first)
+  const html = esc(w.text || '').split('\n').map(l => {
+    l = l.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    if (/^#\s/.test(l)) return `<h4>${l.slice(2)}</h4>`;
+    if (/^- \[( |x)\]\s/.test(l)) return `<div class="ck ${l[3] === 'x' ? 'on' : ''}"><i></i><span>${l.slice(6)}</span></div>`;
+    if (/^-\s/.test(l)) return `<div class="li">${l.slice(2)}</div>`;
+    return l ? `<p>${l}</p>` : '<br>';
+  }).join('');
+  inn.innerHTML = `${reg.tile.label ? `<div class="nt-title">${icon('paste')}<span>${esc(reg.tile.label)}</span></div>` : ''}<div class="nt-body" style="text-align:${w.align === 'center' ? 'center' : 'left'}">${html || t('deck.note.empty')}</div>`;
+}
+const WEATHER_IDS = ['weather.temp', 'weather.feels', 'weather.humidity', 'weather.wind', 'weather.code', 'weather.isDay', 'weather.max', 'weather.min'];
+function wxIcon(code, day) {
+  if (code == null) return 'cloudoff';
+  if (code === 0 || code === 1) return day ? 'sun' : 'moon';
+  if (code === 2 || code === 3 || code === 45 || code === 48) return 'wxcloud';
+  if (code >= 95) return 'bolt';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'wxsnow';
+  return 'wxrain';
+}
+function buildWeather(reg, inn) {
+  const { el, tile } = reg, compact = tile.widget?.weatherStyle === 'compact';
+  el.classList.add('widget', 'weather');
+  reg.update = () => {
+    const g = id => S.tele[id] || {}, temp = g('weather.temp'), code = g('weather.code');
+    const ok = temp.s === 'OK' || (temp.v != null && !temp.s);
+    if (!ok) { inn.innerHTML = `<div class="wx-off">${icon('cloudoff')}<b>${t('deck.weather.off')}</b><span>${S.link.canControl ? t('deck.weather.enableHint') : t('deck.weather.connectHint')}</span></div>`; return; }
+    const day = g('weather.isDay').v !== 0, c = code.v, kind = wxIcon(c, day);
+    el.dataset.wx = kind;
+    inn.innerHTML = `<div class="wx-sky"></div><div class="wx-main"><span class="wx-ic">${icon(kind)}</span><div><div class="wx-t">${Math.round(temp.v)}°</div><div class="wx-d">${esc(code.t || '')}</div></div></div>` +
+      (compact ? '' : `<div class="wx-row"><span>${esc(temp.t || '')}</span><span>${t('deck.weather.highLow', { high: fmtNum(g('weather.max').v), low: fmtNum(g('weather.min').v) })}</span><span>${t('deck.weather.feelsHumidityWind', { feels: fmtNum(g('weather.feels').v), humidity: fmtNum(g('weather.humidity').v), wind: fmtNum(g('weather.wind').v) })}</span></div><div class="wx-src">Open‑Meteo</div>`);
+  };
+  for (const sid of WEATHER_IDS) { if (!listeners.tele.has(sid)) listeners.tele.set(sid, new Set()); listeners.tele.get(sid).add(reg.update); }
+}
+const fmtNum = v => v == null ? '—' : Math.round(v);
+function buildCalendar(reg, inn) {
+  const { el, tile } = reg, first = tile.widget?.firstDay === 1 ? 1 : 0;
+  el.classList.add('widget', 'cal');
+  let shown = '';
+  const draw = () => {
+    const now = new Date(), key = now.toDateString(); if (key === shown) return; shown = key;
+    const y = now.getFullYear(), m = now.getMonth(), start = (new Date(y, m, 1).getDay() - first + 7) % 7, days = new Date(y, m + 1, 0).getDate();
+    const names = Array.from({ length: 7 }, (_, i) => fmtDateTime(new Date(2024, 0, 7 + i), { weekday: 'short' })); const head = [...names.slice(first), ...names.slice(0, first)];
+    let cells = '';
+    for (let i = 0; i < start; i++) cells += '<i></i>';
+    for (let d = 1; d <= days; d++) { const wd = (start + d - 1) % 7, real = (wd + first) % 7; cells += `<i class="${d === now.getDate() ? 'today' : ''} ${real === 0 ? 'sun' : real === 6 ? 'sat' : ''}" style="--i:${d}">${d}</i>`; }
+    inn.innerHTML = `<div class="cal-h"><b>${t('deck.cal.monthTitle', { month: fmtDateTime(new Date(y, m, 1), { month: 'long' }) })}</b><span>${y}</span></div><div class="cal-g">${head.map((n, i) => `<u class="${(i + first) % 7 === 0 ? 'sun' : (i + first) % 7 === 6 ? 'sat' : ''}">${n}</u>`).join('')}${cells}</div>`;
+  };
+  draw(); reg.timer = setInterval(draw, 30000);
+}
+function buildSlideshow(reg, inn) {
+  const { el, tile } = reg, w = tile.widget || {}, list = (w.assetHashes || []).filter(Boolean);
+  el.classList.add('widget', 'slides', 'tr-' + (w.transition || 'kenburns'));
+  if (!list.length) { inn.innerHTML = `<div class="empty">${icon('image')}<span>${t('deck.photos.none')}</span></div>`; return; }
+  let i = 0;
+  const show = () => {
+    const img = h('img', 'sl'); img.src = '/files/' + list[i % list.length]; img.style.objectFit = w.fit === 'contain' ? 'contain' : 'cover';
+    img.onload = () => { el.querySelectorAll('img.sl.on').forEach(o => { o.classList.remove('on'); o.classList.add('off'); setTimeout(() => o.remove(), 1400); }); requestAnimationFrame(() => img.classList.add('on')); };
+    el.prepend(img); i++;
+  };
+  show();
+  if (list.length > 1) reg.timer = setInterval(() => { if (!document.hidden && el.isConnected) show(); }, Math.max(2, w.intervalSec || 8) * 1000);
+  if (tile.label && tile.style?.showLabel !== false) inn.innerHTML = `<div class="lbl tdl" style="margin-top:auto;color:#fff;text-shadow:0 2px 8px #000">${esc(tile.label)}</div>`;
+}
+
 function buildNowPlaying(reg, inn) {
   inn.classList.add('np');
   inn.innerHTML = `<div class="art"></div><div class="meta"><div class="title"></div><div class="artist"></div><div class="prog"><i></i></div><div class="time"></div></div>`;
   reg.update = () => {
     const m = S.media; const playing = m?.status === 'Playing';
-    inn.querySelector('.title').textContent = m?.title || (S.link.canControl ? i18n('재생 중인 미디어 없음') : i18n('PC 연결 필요'));
+    inn.querySelector('.title').textContent = m?.title || (S.link.canControl ? t('deck.nothingIsPlaying') : t('deck.pcConnectionRequired'));
     inn.querySelector('.artist').textContent = m?.artist || '';
     const art = inn.querySelector('.art');
     art.innerHTML = S.mediaThumb && m?.thumbHash === S.mediaThumbHash ? `<img src="${S.mediaThumb}">` : `<span style="width:40%;color:var(--dim)">${icon('music')}</span>`;
     art.classList.toggle('spin', playing && !!S.mediaThumb);
     reg.progress = () => {
-      const m2 = S.media; if (!m2?.durationSec) { inn.querySelector('.prog').style.display = 'none'; inn.querySelector('.time').textContent = m2?.status && m2.status !== 'None' ? (m2.status === 'Playing' ? i18n('재생 중') : m2.status === 'Paused' ? i18n('일시정지') : m2.status) : ''; return; }
+      const m2 = S.media; if (!m2?.durationSec) { inn.querySelector('.prog').style.display = 'none'; inn.querySelector('.time').textContent = m2?.status && m2.status !== 'None' ? (m2.status === 'Playing' ? t('deck.playing') : m2.status === 'Paused' ? t('deck.paused') : m2.status) : ''; return; }
       inn.querySelector('.prog').style.display = '';
       const at = m2.positionAt ? Date.parse(m2.positionAt) : Date.now();
       const pos = m2.positionSec + (m2.status === 'Playing' ? (Date.now() - at) / 1000 * (m2.rate || 1) : 0); // extrapolated only while PC reports Playing
       inn.querySelector('.prog i').style.width = clamp(pos / m2.durationSec, 0, 1) * 100 + '%';
-      inn.querySelector('.time').textContent = `${mmss(pos)} / ${mmss(m2.durationSec)} · ${m2.status === 'Playing' ? i18n('재생 중') : i18n('일시정지')}`;
+      inn.querySelector('.time').textContent = `${mmss(pos)} / ${mmss(m2.durationSec)} · ${m2.status === 'Playing' ? t('deck.playing') : t('deck.paused')}`;
     };
     reg.progress();
   };
   reg.timer = setInterval(() => reg.progress?.(), 500);
 }
 function buildVisualizer(reg, inn) {
-  inn.innerHTML = `<div class="s-head"><span class="t">${esc(reg.tile.label || i18n('PC 오디오'))}</span></div><div class="eq"></div><div class="empty vz-empty"></div>`;
+  inn.innerHTML = `<div class="s-head"><span class="t">${esc(reg.tile.label || t('deck.pcAudio'))}</span></div><div class="eq"></div><div class="empty vz-empty"></div>`;
   const eq = inn.querySelector('.eq'); for (let i = 0; i < 32; i++) eq.append(h('i'));
   reg.update = () => {
     const b = S.spectrum; const bars = eq.children;
-    inn.querySelector('.vz-empty').textContent = b ? '' : (S.link.canControl ? i18n('소리 없음 / 시각화 꺼짐 (PC Studio에서 동의 시 표시)') : i18n('PC 연결 필요'));
+    inn.querySelector('.vz-empty').textContent = b ? '' : (S.link.canControl ? t('deck.noSoundVisualizerOffShownWhenAllowed') : t('deck.pcConnectionRequired'));
     eq.style.display = b ? '' : 'none';
     if (b) for (let i = 0; i < bars.length; i++) bars[i].style.height = clamp(b[i] ?? 0, 0, 1) * 100 + '%'; // real band levels only
   };
@@ -670,10 +848,13 @@ function drawTop() {
   const col = S.link.state === 'ONLINE' ? 'var(--ok)' : ['DEGRADED', 'SYNCING', 'CONNECTING', 'AUTHENTICATING', 'DISCOVERING', 'RECONNECTING'].includes(S.link.state) ? 'var(--warn)' : 'var(--bad)';
   const rtt = S.prefs.showRtt && S.profile.settings?.showRtt !== false && S.rtt?.median != null ? `<span class="rtt">${Math.round(S.rtt.median)} ms</span>` : '';
   const bat = S.device?.battery != null ? `<span class="rtt">${S.device.charging ? '⚡' : ''}${S.device.battery}%</span>` : '';
-  bar.innerHTML = i18n('<span class="pill"><span class="dot" style="--c:{1}"></span>{2} · {3}</span>{4}<span class="sp"></span>\n    <button class="pagename" id="tPages">{5} <span style="color:var(--dim);font-weight:500;margin-left:6px">{6}/{7}</span></button>{8}\n    <button class="ibtn" id="tHome" aria-label="">{9}</button>\n    <button class="ibtn {10}" id="tPin" aria-label="{11}">{12}</button>\n    <button class="ibtn" id="tSet" aria-label="">{13}</button>', { 1: col, 2: esc(S.link.host || 'PC'), 3: esc(linkLabel()), 4: rtt, 5: esc(pg?.name || ''), 6: S.page + 1, 7: ps.length, 8: bat, 9: icon('home'), 10: S.prefs.pinned ? 'on' : '', 11: S.prefs.pinned ? i18n('페이지 고정 해제') : i18n('페이지 고정'), 12: icon('pin'), 13: icon('settings') });
-  $('#tHome').setAttribute('aria-label', i18n('홈')); $('#tSet').setAttribute('aria-label', i18n('설정'));
+  bar.innerHTML = `<span class="pill"><span class="dot" style="--c:${col}"></span>${esc(S.link.host || 'PC')} · ${esc(linkLabel())}</span>${rtt}<span class="sp"></span>
+    <button class="pagename" id="tPages">${esc(pg?.name || '')} <span style="color:var(--dim);font-weight:500;margin-left:6px">${S.page + 1}/${ps.length}</span></button>${bat}
+    <button class="ibtn" id="tHome" aria-label="${t('deck.top.home')}">${icon('home')}</button>
+    <button class="ibtn ${S.prefs.pinned ? 'on' : ''}" id="tPin" aria-label="${S.prefs.pinned ? t('deck.top.unpin') : t('deck.top.pin')}">${icon('pin')}</button>
+    <button class="ibtn" id="tSet" aria-label="${t('deck.top.settings')}">${icon('settings')}</button>`;
   $('#tPages').onclick = openPages; $('#tHome').onclick = () => goToId(S.profile.homePageId);
-  $('#tPin').onclick = () => { S.prefs.pinned = !S.prefs.pinned; call('setPref', 'pinned', S.prefs.pinned); call('setPinned', S.prefs.pinned); toast(S.prefs.pinned ? i18n('페이지 고정: PC 자동화가 페이지를 바꾸지 않습니다') : i18n('페이지 고정 해제')); drawTop(); };
+  $('#tPin').onclick = () => { S.prefs.pinned = !S.prefs.pinned; call('setPref', 'pinned', S.prefs.pinned); call('setPinned', S.prefs.pinned); toast(S.prefs.pinned ? t('deck.pagePinnedPCAutomationWillNotChange') : t('deck.unpinPage')); drawTop(); };
   $('#tSet').onclick = openSettings;
   const dots = $('#deck .dots'); if (dots) dots.innerHTML = ps.length > 12 ? `<span>${S.page + 1} / ${ps.length}</span>` : ps.map((_, i) => `<i class="${i === S.page ? 'on' : ''}"></i>`).join('');
 }
@@ -682,7 +863,7 @@ function drawOffline() {
   if (S.link.canControl) { o.classList.add('hidden'); return; }
   o.classList.remove('hidden');
   const terminal = ['REVOKED', 'HOST_KEY_CHANGED', 'VERSION_MISMATCH'].includes(S.link.state);
-  o.innerHTML = i18n('<span style="width:18px;height:18px;color:var(--bad)">{1}</span><span class="msg">{2} — PC 조작이 비활성화되었습니다. {3}</span>{4}<button class="btn link" id="oDiag">진단</button>', { 1: icon('cloudoff'), 2: esc(linkLabel()), 3: esc(S.link.error?.message || ''), 4: terminal ? '' : i18n('<button class="btn link" id="oRetry">재시도</button>') });
+  o.innerHTML = `<span style="width:18px;height:18px;color:var(--bad)">${icon('cloudoff')}</span><span class="msg">${esc(linkLabel())} — ${t('deck.offline.disabled')} ${esc(S.link.error?.message || '')}</span>${terminal ? '' : `<button class="btn link" id="oRetry">${t('deck.offline.retry')}</button>`}<button class="btn link" id="oDiag">${t('deck.offline.diagnostics')}</button>`;
   $('#oRetry') && ($('#oRetry').onclick = () => call('retry')); $('#oDiag').onclick = openDiagnostics;
 }
 function drawSync() {
@@ -697,6 +878,7 @@ function goTo(i, anim = true) {
   const n = pages().length; if (!n) return;
   if (loop()) i = (i + n) % n; else i = clamp(i, 0, n - 1);
   const changed = i !== S.page; S.page = i;
+  if (changed && anim && richFx()) pageSplash(pages()[i]?.name, themeOf(pages()[i].themeId));
   const t = themeOf(pages()[i].themeId);
   track.style.setProperty('--dur', (t.dur || 300) + 'ms');
   track.classList.toggle('anim', anim);
@@ -719,6 +901,12 @@ function goTo(i, anim = true) {
   if (changed || !pageFx) startPageFx(i);
   const pg = pages()[i]; S.prefs.lastPage = pg.pageId; call('setPref', 'lastPage', pg.pageId); call('pageSelected', pg.pageId, true);
   drawTop(); resubscribe();
+}
+function pageSplash(name, t) {
+  if (!name) return;
+  $('#deck .pgsplash')?.remove();
+  const sp = h('div', 'pgsplash'); sp.textContent = name; sp.style.setProperty('--sa', t.accent);
+  $('#deck').append(sp); setTimeout(() => sp.remove(), 1300);
 }
 function goToId(id) { const i = pages().findIndex(p => p.pageId === id); if (i >= 0) goTo(i); }
 function attachPager() {
@@ -743,9 +931,17 @@ function attachPager() {
 // ───────────────────────── subscriptions & idle ─────────────────────────
 function resubscribe() {
   const ps = pages(); const ids = new Set(); let spectrum = false;
-  for (const k of [S.page - 1, S.page, S.page + 1]) { const pg = ps[k]; if (!pg) continue; for (const t of pg.tiles) { (t.sensor?.sensorIds || []).forEach(x => ids.add(x)); if (t.kind === 'visualizer' && k === S.page) spectrum = true; } }
+  for (const k of [S.page - 1, S.page, S.page + 1]) { const pg = ps[k]; if (!pg) continue; for (const t of pg.tiles) { (t.sensor?.sensorIds || []).forEach(x => ids.add(x)); if (t.kind === 'weather') WEATHER_IDS.forEach(x => ids.add(x)); if (t.kind === 'visualizer' && k === S.page) spectrum = true; } }
   if (S.ambient) { (S.profile?.ambient?.sensorIds || []).forEach(x => ids.add(x)); if (S.profile?.ambient?.mode === 'media') spectrum = true; }
-  call('subscribe', [...ids], spectrum);
+  const fxAudio = audioThemeOn();
+  call('subscribe', [...ids], spectrum, fxAudio);
+}
+/** True when the page or ambient theme asks for sound reaction (theme JSON: fx.audio.on). */
+function audioThemeOn() {
+  try {
+    const ids = [pages()[S.page]?.themeId, S.profile?.ambient?.themeId].filter(Boolean);
+    return ids.some(id => themeOf(id)?.fx?.audio?.on === true);
+  } catch { return false; }
 }
 let idleTimer = null;
 function armIdle() {
@@ -761,7 +957,7 @@ function isNight(a) { try { const n = new Date(); const m = n.getHours() * 60 + 
 function enterAmbient() {
   if (S.ambient || !S.profile) return;
   S.ambient = true; call('reportAmbient', 'enter'); resubscribe();
-  const el = $('#ambient'); el.classList.remove('hidden'); el.innerHTML = '';
+  const el = $('#ambient'); el.classList.remove('hidden'); el.innerHTML = ''; if (richFx()) { el.style.animation = 'ambIn 1.1s cubic-bezier(.16,1,.3,1) both'; setTimeout(() => el.style.animation = '', 1150); }
   el.append(h('div', 'aurora', '<i></i><i></i><i></i>'), h('div', 'content'), h('div', 'amb-status'));
   pageFx?.stop();
   const at = themeOf(S.profile.ambient.themeId); applyTheme(el, at);
@@ -778,7 +974,7 @@ function exitAmbient() {
   if (!S.ambient) return;
   S.ambient = false; clearInterval(ambTimer); clearInterval(shiftTimer); clearInterval(slideTimer);
   ambFx?.destroy(); ambFx = null; pageFx?.start();
-  const el = $('#ambient'); el.style.animation = 'fade .25s reverse both'; setTimeout(() => { el.classList.add('hidden'); el.style.animation = ''; el.innerHTML = ''; }, 240);
+  const el = $('#ambient'); el.style.animation = richFx() ? 'ambOut .45s cubic-bezier(.16,1,.3,1) both' : 'fade .25s reverse both'; setTimeout(() => { el.classList.add('hidden'); el.style.animation = ''; el.innerHTML = ''; }, richFx() ? 440 : 240);
   call('setScreen', false, -1); call('reportAmbient', 'exit'); resubscribe(); armIdle(); setOverlay(-1);
 }
 function drawAmbient() {
@@ -788,12 +984,12 @@ function drawAmbient() {
   $('#ambient').classList.toggle('night', night);
   $('#ambient .aurora').classList.toggle('hidden', night || hot || lowBat || !!ambFx);
   if (ambFx) (night || hot || lowBat) ? ambFx.stop() : ambFx.start();
-  $('#ambient .amb-status').textContent = (S.link.canControl ? i18n('PC 연결됨') : i18n('PC 오프라인 · 마지막 값 표시')) + (hot ? i18n(' · 기기 과열로 효과 축소') : '') + (lowBat ? i18n(' · 저전력') : '') + i18n(' · 화면을 터치하면 돌아갑니다');
+  $('#ambient .amb-status').textContent = (S.link.canControl ? t('deck.pcConnected') : t('deck.pcOfflineShowingTheLastValues')) + (hot ? t('deck.effectsReducedDeviceIsHot') : '') + (lowBat ? t('deck.lowBattery') : '') + t('deck.touchTheScreenToGoBack');
   c.innerHTML = '';
   const mode = a.mode;
   if (mode === 'media') {
     const m = S.media;
-    c.innerHTML = `<div class="amb-media"><div class="art">${S.mediaThumb && m?.thumbHash === S.mediaThumbHash ? `<img src="${S.mediaThumb}">` : '♪'}</div><div style="flex:1;min-width:0"><div class="amb-clk" style="font-size:28px;color:var(--dim)"></div><div style="font-size:min(6vw,44px);font-weight:800;margin:8px 0">${esc(m?.title || i18n('재생 중인 미디어 없음'))}</div><div style="color:var(--accent2);font-size:22px">${esc(m?.artist || '')}</div><div class="eq" style="height:22vh;margin-top:4vh"></div></div></div>`;
+    c.innerHTML = `<div class="amb-media"><div class="art">${S.mediaThumb && m?.thumbHash === S.mediaThumbHash ? `<img src="${S.mediaThumb}">` : '♪'}</div><div style="flex:1;min-width:0"><div class="amb-clk" style="font-size:28px;color:var(--dim)"></div><div style="font-size:min(6vw,44px);font-weight:800;margin:8px 0">${esc(m?.title || t('deck.nothingIsPlaying'))}</div><div style="color:var(--accent2);font-size:22px">${esc(m?.artist || '')}</div><div class="eq" style="height:22vh;margin-top:4vh"></div></div></div>`;
     const eq = c.querySelector('.eq'); for (let i = 0; i < 32; i++) eq.append(h('i')); drawAmbientEq();
   } else if (mode === 'sensor') {
     c.innerHTML = `<div class="amb-time" style="font-size:min(14vw,16vh)"></div><div class="amb-cards"></div>`;
@@ -823,11 +1019,103 @@ function drawAmbientClock(force) {
 }
 function drawAmbientEq() { const eq = $('#ambient .eq'); if (!eq) return; const b = S.spectrum; [...eq.children].forEach((bar, i) => bar.style.height = (b ? clamp(b[i] ?? 0, 0, 1) * 100 : 0) + '%'); }
 
+// ───────────────────────── what's new (v1.5.0) ─────────────────────────
+// After an update the first launch of the new version shows the animated patch notes once; the settings row
+// re-opens them at any time. The flag lives in localStorage, so a reinstall shows them again (honest by design).
+const SEEN_KEY = 'tray.deck.seenVersion';
+function maybePatchNotes(force) {
+  const v = S.version || '';
+  if (!v) return;
+  // Preview harness: keep the screenshots clean unless ?pn is given.
+  if (window.__TRAY_DEV__ && !/[?&]pn=/.test(location.search) && !force) return;
+  if (!force && !patchNotesPending(localStorage, SEEN_KEY, v)) return;
+  markPatchNotesSeen(localStorage, SEEN_KEY, v);
+  setTimeout(() => showPatchNotes({ t, version: v }), force ? 60 : 700);
+}
+
+// ───────────────────────── in-app update (v1.5.0) ─────────────────────────
+// The native side reads https://tray-control-deck.pages.dev/api/version, downloads the right edition and checks the
+// SHA-256 before the Android installer ever sees the file. The page only shows what came back.
+let updateChecked = 0;
+async function checkUpdate(force) {
+  if (!force && Date.now() - updateChecked < 6 * 3600 * 1000) return S.update;
+  updateChecked = Date.now();
+  try { const r = await callAsync('updateCheck'); if (r?.ok) { S.update = r; paintUpdateBanner(); } return r; } catch { return null; }
+}
+function paintUpdateBanner() {
+  const el = $('#deck .updbar'); if (!el) return;
+  const u = S.update, pc = S.pcUpdate;
+  const hasNet = u?.ok && u.available;
+  const hasPc = pc && pc.version && pc.fileName;
+  if (!hasNet && !hasPc) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  const version = hasNet ? (u.latest || '') : (pc.version || '');
+  const sub = hasNet ? t('deck.update.current', { current: u.current || '' }) : t('deck.update.fromPc', { host: S.link.host || 'PC' });
+  el.innerHTML = `<span class="ub-ic">${icon('download')}</span><div class="ub-tx"><b>${esc(t('deck.update.available', { version }))}</b><small>${esc(sub)}</small></div><button class="btn sm primary" id="ubGo">${esc(t('deck.update.now'))}</button><button class="btn sm ghost icon" id="ubX" aria-label="${esc(t('deck.update.later'))}">${icon('x')}</button>`;
+  $('#ubGo').onclick = () => (hasPc && !hasNet ? openPcUpdate() : openUpdate());
+  $('#ubX').onclick = () => { el.classList.add('hidden'); };
+}
+/** Update handed over by the PC over the LAN: same verification, no internet needed on the tablet. */
+function openPcUpdate() {
+  const pc = S.pcUpdate; if (!pc) return;
+  let close = null;
+  const box = h('div');
+  const bar = h('div', 'uprog', '<i></i><span></span>');
+  const go = h('button', 'btn primary', esc(t('deck.update.download')));
+  go.onclick = async () => {
+    go.disabled = true; go.style.opacity = .5;
+    bar.querySelector('span').textContent = t('deck.update.downloading', { percent: 0 });
+    const r = await callAsync('updateFromPc', pc.fileName, pc.sha256);
+    if (!r?.ok) { toast(t('deck.update.failed', { error: r?.error || '' }), 'warn'); go.disabled = false; go.style.opacity = 1; return; }
+    bar.querySelector('i').style.width = '100%'; bar.querySelector('span').textContent = t('deck.update.verified');
+    const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: pc.fileName || '' }), okText: t('deck.update.install') });
+    if (ok) { const ins = await callAsync('updateInstall', r.path); if (!ins?.ok) toast(t('deck.update.failed', { error: ins?.error || '' }), 'warn'); }
+    close();
+  };
+  box.append(h('p', null, esc(t('deck.update.fromPcBody', { host: S.link.host || 'PC' }))),
+    h('dl', 'kv', `<dt>${esc(t('deck.update.latest'))}</dt><dd>${esc(pc.version || '')}</dd><dt>${esc(t('deck.update.file'))}</dt><dd>${esc(pc.fileName || '')}</dd><dt>${esc(t('deck.update.sha'))}</dt><dd class="mono" style="word-break:break-all;font-size:11px">${esc(pc.sha256 || '')}</dd>`),
+    bar, h('div', { class: 'row', style: { marginTop: '12px' } }, go));
+  close = sheet(t('deck.update.fromPcTitle', { version: pc.version || '' }), box);
+}
+function openUpdate() {
+  const u = S.update; if (!u?.ok) return;
+  let close = null;
+  const ed = { on: u.target ? (/_EN\./.test(u.target.fileName || '') ? 'en' : 'ko') : 'ko' };
+  const pick = () => (ed.on === 'en' ? (u.target && /_EN\./.test(u.target.fileName || '') ? u.target : u.otherEdition) : (u.target && !/_EN\./.test(u.target.fileName || '') ? u.target : null)) || u.target;
+  const body = h('div');
+  const fill = () => {
+    body.innerHTML = '';
+    const g = pick();
+    body.append(h('dl', 'kv',
+      `<dt>${esc(t('deck.update.installed'))}</dt><dd>${esc(u.current || '')}</dd><dt>${esc(t('deck.update.latest'))}</dt><dd>${esc(u.latest || '')}</dd>` +
+      (g ? `<dt>${esc(t('deck.update.file'))}</dt><dd>${esc(g.fileName || '')}</dd><dt>${esc(t('deck.update.sha'))}</dt><dd class="mono" style="word-break:break-all;font-size:11px">${esc(g.sha256 || '')}</dd>` : '') +
+      `<div class="dim small" style="margin-top:8px">${esc(t('deck.update.verifyHint'))}</div>`));
+    const bar = h('div', 'uprog', '<i></i><span></span>'); body.append(bar);
+    const go = h('button', 'btn primary', esc(t('deck.update.download')));
+    go.onclick = async () => {
+      if (!g) return;
+      go.disabled = true; go.style.opacity = .5;
+      const r = await callAsync('updateDownload', g.downloadUrl, g.sha256, g.fileName);
+      if (!r?.ok) { toast(t('deck.update.failed', { error: r?.error || '' }), 'warn'); go.disabled = false; go.style.opacity = 1; return; }
+      bar.querySelector('i').style.width = '100%'; bar.querySelector('span').textContent = t('deck.update.verified');
+      const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: g.fileName || '' }), okText: t('deck.update.install') });
+      if (ok) { const ins = await callAsync('updateInstall', r.path); if (!ins?.ok) toast(t('deck.update.failed', { error: ins?.error || '' }), 'warn'); }
+      close();
+    };
+    body.append(h('div', { class: 'row', style: { marginTop: '12px', gap: '8px' } }, go,
+      u.releaseNotesUrl ? (() => { const x = h('button', 'btn ghost', esc(t('deck.update.notes'))); x.onclick = () => call('openUrl', u.releaseNotesUrl); return x; })() : null));
+  };
+  fill();
+  const box = h('div');
+  box.append(h('p', null, esc(t('deck.update.body'))), seg([['ko', t('deck.update.editionKo')], ['en', t('deck.update.editionEn')]], ed.on, v => { ed.on = v; fill(); }), body);
+  close = sheet(t('deck.update.title', { version: u.latest || '' }), box);
+}
+
 // ───────────────────────── sheets: pages / settings / diagnostics ─────────────────────────
 function openPages() {
   const g = h('div', 'pagegrid');
-  pages().forEach((p, i) => { const b = h('button', `pg ${i === S.page ? 'on' : ''}`, i18n('<b>{1}</b><span>{2}×{3} · 타일 {4}</span>', { 1: esc(p.name), 2: p.grid.columns, 3: p.grid.rows, 4: p.tiles.length })); b.style.animationDelay = i * 30 + 'ms'; b.onclick = () => { close(); goTo(i); }; g.append(b); });
-  const close = sheet(i18n('페이지'), g);
+  pages().forEach((p, i) => { const b = h('button', `pg ${i === S.page ? 'on' : ''}`, `<b>${esc(p.name)}</b><span>${p.grid.columns}×${p.grid.rows} · ${t('deck.pages.tiles', { count: p.tiles.length })}</span>`); b.style.animationDelay = i * 30 + 'ms'; b.onclick = () => { close(); goTo(i); }; g.append(b); });
+  const close = sheet(t('deck.page'), g);
 }
 function seg(opts, cur, onPick) { const s = h('div', 'seg'); opts.forEach(([v, l]) => { const b = h('button', v === cur ? 'on' : '', esc(l)); b.onclick = () => { s.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); onPick(v); }; s.append(b); }); return s; }
 function sw(on, onChange) { const s = h('button', `switch ${on ? 'on' : ''}`); s.onclick = () => { s.classList.toggle('on'); onChange(s.classList.contains('on')); }; return s; }
@@ -836,52 +1124,78 @@ function openSettings() {
   const info = call('info') || {}; const b = h('div');
   const set = (k, v) => { S.prefs[k] = v; call('setPref', k, v); };
   b.append(
-    row(i18n('언어'), i18n('앱 문구와 연결 상태 표시'), seg([['system', i18n('시스템')], ['ko', LANG_LABELS.ko], ['en', LANG_LABELS.en]], S.prefs.lang || 'system', v => {
-      call('setPref', 'lang', v); relanguage(v); close(); setTimeout(openSettings, 280); // the sheet is rebuilt in the new language
-    })),
-    row(i18n('화면 켜짐 유지'), i18n('앱이 화면에 있을 때만 적용'), seg([['always', i18n('항상')], ['charging', i18n('충전 중')], ['never', i18n('시스템')]], S.prefs.keepOn, v => set('keepOn', v))),
-    row(i18n('애니메이션 줄이기'), i18n('저모션 — 정보와 조작은 그대로'), sw(S.prefs.reduceMotion, v => { set('reduceMotion', v); applyMotion(); })),
-    row(i18n('RTT 표시'), i18n('상태 표시줄의 응답 시간'), sw(S.prefs.showRtt, v => { set('showRtt', v); drawTop(); })),
-    row(i18n('터치 햅틱'), null, sw(S.prefs.haptics, v => set('haptics', v))),
-    row(i18n('페이지 순환'), i18n('마지막 → 첫 페이지'), sw(!!loop(), v => set('loopPages', v))),
-    row(i18n('대기 화면'), null, seg([[-1, 'PC'], [60, i18n('1분')], [300, i18n('5분')], [600, i18n('10분')], [0, i18n('끔')]], S.prefs.ambientSec, v => { set('ambientSec', v); armIdle(); })),
+    row(t('deck.settings.keepOn'), t('deck.settings.keepOnHint'), seg([['always', t('deck.settings.always')], ['charging', t('deck.settings.charging')], ['never', t('deck.settings.system')]], S.prefs.keepOn, v => set('keepOn', v))),
+    row(t('deck.settings.reduceMotion'), t('deck.settings.reduceMotionHint'), sw(S.prefs.reduceMotion, v => { set('reduceMotion', v); applyMotion(); })),
+    (() => { const r = row(t('deck.settings.gfx'), t('deck.settings.gfxHint'),
+      seg([['auto', t('deck.settings.auto')], ['max', t('deck.gfx.max')], ['balanced', t('deck.gfx.balanced')], ['saver', t('deck.gfx.saver')]], S.prefs.gfx || 'auto', v => { set('gfx', v); startPageFx(S.page); onGfx(pageFx?.level?.() || v, pageFx?.stats?.() || {}); }));
+      const now = h('span'); now.id = 'gfxNow'; now.textContent = gfxText(); r.querySelector('small').prepend(now, h('br')); return r; })(),
+    row(t('deck.settings.rtt'), t('deck.settings.rttHint'), sw(S.prefs.showRtt, v => { set('showRtt', v); drawTop(); })),
+    row(t('deck.settings.haptics'), t('deck.settings.hapticsHint'), h('div', { class: 'row', style: { gap: '10px', flexWrap: 'nowrap' } }, sw(S.prefs.haptics, v => { set('haptics', v); if (v) call('haptic', 'tap'); }),
+      (() => { const r = h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round((S.prefs.hapticStrength ?? .8) * 100), class: 'hstr', style: 'width:110px' }); r.oninput = () => { S.prefs.hapticStrength = r.value / 100; }; r.onchange = () => { set('hapticStrength', r.value / 100); call('haptic', 'tap'); }; return r; })())),
+    row(t('deck.settings.pageLoop'), t('deck.settings.pageLoopHint'), sw(!!loop(), v => set('loopPages', v))),
+    row(t('deck.settings.ambient'), null, seg([[-1, 'PC'], [60, t('deck.settings.min1')], [300, t('deck.settings.min5')], [600, t('deck.settings.min10')], [0, t('deck.settings.off')]], S.prefs.ambientSec, v => { set('ambientSec', v); armIdle(); })),
+    row(t('deck.settings.language'), null, seg([['ko', langName('ko')], ['en', langName('en')], ['ja', langName('ja')], ['zh-CN', langName('zh-CN')]], lang, v => setLang(v))),
+    row(t('patchnotes.open'), S.version || '', (() => { const b = h('button', 'btn sm', esc(t('patchnotes.open'))); b.onclick = () => maybePatchNotes(true); return b; })()),
+    row(t('deck.update.settingsRow'), `${info.app || ''}${S.update?.available ? ' → ' + (S.update.latest || '') : ''}`,
+      (() => { const b = h('button', 'btn sm', esc(t('deck.update.check'))); b.onclick = async () => { b.disabled = true; const r = await checkUpdate(true); b.disabled = false; if (!r?.ok) toast(t('deck.update.checkFailed'), 'warn'); else if (r.available) openUpdate(); else toast(t('deck.update.upToDate')); }; return b; })()),
   );
-  const kv = h('dl', 'kv', i18n('<dt>PC</dt><dd>{1}</dd><dt>주소</dt><dd>{2}</dd><dt>보안 지문</dt><dd>{3}</dd><dt>Wake‑on‑LAN</dt><dd>{4}</dd><dt>앱</dt><dd>{5}</dd><dt>기기</dt><dd>{6}</dd><dt>화면</dt><dd>{7}</dd><dt>캐시</dt><dd>{8}</dd>', { 1: esc(info.hostName || '-'), 2: esc(info.addresses || '-'), 3: esc(info.fingerprint || '-'), 4: esc(info.wol || i18n('정보 없음')), 5: esc(info.app || ''), 6: esc(info.device || ''), 7: esc(info.display || ''), 8: esc(info.cache || '') }));
+  const kv = h('dl', 'kv', `<dt>PC</dt><dd>${esc(info.hostName || '-')}</dd><dt>${t('deck.settings.kvAddress')}</dt><dd>${esc(info.addresses || '-')}</dd><dt>${t('deck.settings.kvFingerprint')}</dt><dd>${esc(info.fingerprint || '-')}</dd><dt>Wake‑on‑LAN</dt><dd>${esc(info.wol || t('deck.settings.kvNoInfo'))}</dd><dt>${t('deck.settings.kvApp')}</dt><dd>${esc(info.app || '')}</dd><dt>${t('deck.settings.kvDevice')}</dt><dd>${esc(info.device || '')}</dd><dt>${t('deck.settings.kvDisplay')}</dt><dd>${esc(info.display || '')}</dd><dt>${t('deck.settings.kvCache')}</dt><dd>${esc(info.cache || '')}</dd>`);
   kv.style.margin = '18px 4px';
   const acts = h('div', 'actions');
-  const d = h('button', 'btn ghost', icon('activity') + i18n('연결 진단')); d.onclick = () => { close(); openDiagnostics(); };
-  const u = h('button', 'btn danger', icon('x') + i18n('이 PC와 연결 해제'));
-  u.onclick = async () => { if (await dialog({ title: i18n('연결 해제'), body: i18n('이 태블릿의 인증 정보와 조작대 캐시를 삭제합니다. 다시 사용하려면 QR로 다시 페어링해야 합니다.'), okText: i18n('해제'), danger: true })) { close(); call('unpair'); S.profile = null; renderPair(); show('pair'); } };
+  const d = h('button', 'btn ghost', icon('activity') + t('deck.settings.diagnostics')); d.onclick = () => { close(); openDiagnostics(); };
+  const u = h('button', 'btn danger', icon('x') + t('deck.settings.unpair'));
+  u.onclick = async () => { if (await dialog({ title: t('deck.settings.unpairTitle'), body: t('deck.settings.unpairBody'), okText: t('deck.settings.unpairOk'), danger: true })) { close(); call('unpair'); S.profile = null; renderPair(); show('pair'); } };
   acts.append(d, u); b.append(kv, acts);
-  const close = sheet(i18n('설정'), b);
+  const close = sheet(t('deck.settings.title'), b);
 }
 async function openDiagnostics() {
-  const list = h('ul', 'diag', i18n('<li><b>진단 중…</b>네트워크 → 같은 LAN → TCP 포트 → TLS 키 → 인증 순서로 확인합니다</li>'));
-  sheet(i18n('연결 진단'), list);
+  const list = h('ul', 'diag', t('deck.diag.intro'));
+  sheet(t('deck.connectionDiagnostics'), list);
   const r = await callAsync('diagnostics');
   list.innerHTML = '';
   (r?.rows || []).forEach(([a, b], i) => { const li = h('li', null, `<b>${esc(a)}</b>${esc(b)}`); li.style.animationDelay = i * 60 + 'ms'; list.append(li); });
-  if (r?.logs?.length) list.append(h('li', null, i18n('<b>최근 로그</b><div class="procs" style="white-space:pre-wrap">{1}</div>', { 1: esc(r.logs.slice(-30).join('\n')) })));
+  if (r?.logs?.length) list.append(h('li', null, `<b>${t('deck.diag.recentLogs')}</b><div class="procs" style="white-space:pre-wrap">${esc(r.logs.slice(-30).join('\n'))}</div>`));
 }
 
 // ───────────────────────── events ─────────────────────────
 async function onEvent(e) {
   switch (e.kind) {
     case 'toast': toast(e.message, 'warn'); break;
-    case 'alert': toast((e.state === 'RECOVERED' ? i18n('✓ 복구: ') : '⚠ ') + e.message, e.state === 'RECOVERED' ? '' : 'warn'); break;
+    case 'alert': toast((e.state === 'RECOVERED' ? t('deck.event.recovered') : '⚠ ') + e.message, e.state === 'RECOVERED' ? '' : 'warn'); break;
     case 'pageSuggest': if (!S.prefs.pinned) { if (e.relative === 'next') goTo(S.page + 1); else if (e.relative === 'prev') goTo(S.page - 1); else if (e.pageId) goToId(e.pageId === 'home' ? S.profile.homePageId : e.pageId); } break;
     case 'ambient': enterAmbient(); break;
-    case 'confirm': { const ok = await dialog({ title: i18n('매크로 확인'), body: e.message, okText: i18n('계속'), cancelText: i18n('중단') }); call('answerConfirm', e.confirmId, ok); break; }
+    case 'confirm': { const ok = await dialog({ title: t('deck.event.macroConfirm'), body: e.message, okText: t('deck.event.continue'), cancelText: t('deck.event.stop') }); call('answerConfirm', e.confirmId, ok); break; }
   }
 }
 
 // ───────────────────────── boot ─────────────────────────
+// First run: no stored choice and no ?lang override → ask for the language before anything else.
+// setLang() stores the choice and reloads, so the whole UI comes up in the picked language.
+function firstRunLanguage() {
+  const forced = (() => { try { return new URLSearchParams(location.search).get('lang'); } catch { return null; } })();
+  if (langChoice() || forced) return false;
+  const ov = h('div', 'scrim lang-onboard');
+  ov.style.zIndex = '60'; // above the splash (z-index 50): the picker is the very first thing shown
+  const box = h('div', 'dialog glass');
+  box.innerHTML = `<h3>${t('deck.lang.title')}</h3><p>${t('deck.lang.body')}</p>`;
+  const list = h('div');
+  list.style.cssText = 'display:grid;gap:10px;margin-top:6px';
+  for (const l of ['ko', 'en', 'ja', 'zh-CN']) {
+    const b = h('button', 'btn' + (l === lang ? ' primary' : ''), langName(l));
+    b.onclick = () => setLang(l);
+    list.append(b);
+  }
+  box.append(list); ov.append(box); document.body.append(ov);
+  return true;
+}
+
 function boot() {
+  if (firstRunLanguage()) return; // the reload after a pick starts the app normally
   const init = call('ready');
+  S.version = init?.version || '';
   if (init?.formFactor === 'phone') { PHONE = true; document.documentElement.classList.add('phone'); }
   if (init) {
     Object.assign(S.prefs, init.prefs || {});
-    applyLang(S.prefs.lang || 'system', init.systemLang);
     S.link = init.link || S.link; S.catalog = init.catalog || {}; S.appState = init.appState; S.media = init.media; S.device = init.device || {};
     S.profile = init.profile || null;
   }
@@ -889,6 +1203,7 @@ function boot() {
   setTimeout(() => {
     $('#splash').classList.add('out'); setTimeout(() => $('#splash').remove(), 700);
     if (S.profile) buildDeck(); else onLink(null);
+    maybePatchNotes();
   }, document.documentElement.classList.contains('rm') ? 150 : 1500);
 }
 boot();

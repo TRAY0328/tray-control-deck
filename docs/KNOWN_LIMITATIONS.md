@@ -1,92 +1,123 @@
-# Known limitations and unverified items (v1.2.0)
+# 알려진 제한 사항 · 미검증 항목 (v1.0.0)
 
-This list exists so nothing is hidden or exaggerated. "Implemented" and "verified on hardware" are different things.
+이 문서는 기능을 숨기거나 과장하지 않기 위한 목록입니다. "구현됨"과 "실기기 검증됨"을 구분합니다.
 
-## 1. Limits of the verification environment (most important)
+## 1. 검증 환경의 한계 (가장 중요)
+- 이 빌드는 **Linux 클라우드 컨테이너에서 개발·빌드**되었습니다. 실제 Windows 11 PC, 갤럭시 탭 S6 Lite, 공유기 환경에서 **실행해 보지 못했습니다.**
+  - Windows 전용 코드(SendInput, Core Audio, GSMTC, PDH, NVML, LHM, DDC/CI, 전원, 트레이, WPF Studio, NSIS 설치)는 **컴파일만 검증**되었고 동작은 실기기에서 확인이 필요합니다.
+  - Android 앱은 KVM이 없어 에뮬레이터를 실행할 수 없었습니다. **APK 빌드·서명·lint(오류 0)·JVM 단위 테스트·실제 .NET 엔진과의 상호운용 테스트**는 통과했지만, 화면 렌더링·터치·카메라 QR·영상 재생·NSD는 실기기 검증이 필요합니다.
+  - Wine으로 Windows 바이너리를 시험하려 했으나 이 컨테이너에서 Wine 자체가 비정상 종료(wineboot segfault)되어 **BLOCKED** 입니다.
+- 성능 수치(RTT 20ms, 60FPS, Engine CPU 2%/RAM 250MiB, 24시간 연속 사용)는 **측정되지 않았습니다.** 루프백(같은 컴퓨터) RTT ≈ 2.5ms는 LAN 성능이 아닙니다.
 
-- This build was **developed in a Linux cloud container**. It has **never been run on a real Windows 11 PC, a Galaxy
-  Tab S6 Lite or a real router**.
-  - Windows-only code (SendInput, Core Audio, GSMTC, PDH, NVML, LHM, DDC/CI, power, tray, WPF Studio, NSIS installer)
-    was verified by **compilation only**; its behaviour needs a device run.
-  - Android could not use an emulator (no KVM). **APK build, signing, lint (0 errors), JVM unit tests and interop
-    against the real .NET engine** passed, but rendering, touch, camera QR, video playback and NSD need a device.
-  - Trying the Windows binaries under Wine failed (wineboot segfault) → **BLOCKED**.
-- Performance numbers (RTT 20 ms, 60 FPS, engine CPU 2% / RAM 250 MiB, 24 hours) were **not measured**. A loopback
-  RTT of ~2.5 ms is not LAN performance.
-- For v1.2.0 specifically: the theme engine, the online theme hub and the Korean/English UI were verified by static
-  checks (`scripts/verify-i18n.py`, `scripts/sync-theme-runtime.py --check`, `scripts/i18n-smoke.mjs`, ES module
-  syntax) and a headless render of the Themes screen (`scripts/hub-render-check.mjs`). **No v1.2.0 installer or APK
-  was produced here, `dotnet test` could not run (no working package restore in the container), and no device run has
-  happened.** The .NET/Android evidence in `evidence/` is from the 1.1.0 tree.
-
-## 2. Conditional features (hardware / OS / permission)
-
-| Feature | State | Reason / alternative |
+## 2. 조건부 기능 (하드웨어·OS·권한 의존)
+| 기능 | 상태 | 이유 / 대안 |
 |---|---|---|
-| CPU package temperature/power/voltage, board fan/voltage | conditional | needs admin. Studio → Sensors → *Sensor helper* (one UAC). LibreHardwareMonitor 0.9.5+ may need a separate PawnIO driver for CPU sensors (never installed automatically). Without it the tile shows "permission needed". |
-| Game FPS / frame time (PresentMon) | conditional | Windows ETW may need admin or the *Performance Log Users* group. The engine runs unprivileged, so failure shows "permission needed". Measures the foreground process. |
-| NVIDIA GPU detail (NVML) | conditional | needs the NVIDIA driver. Some fields (fan, throttle reason) may be unsupported on GeForce and show per-field "unsupported". GPU hot spot comes via LHM, not NVML. |
-| External monitor brightness | conditional | needs a DDC/CI capable monitor with DDC/CI enabled in its OSD. Laptop panels use WMI. Monitor-off affects all monitors (no per-monitor power). |
-| SMART / disk health | partial | only what LHM exposes; HDDs behind a USB bridge may not be readable. |
-| Wi-Fi signal strength | not implemented | not in the sensor catalogue (a future WLAN API item). |
-| Wake-on-LAN | conditional | depends on BIOS/NIC/Fast Startup/ErP; S3/S4/S5 all need device verification. Wi-Fi WOL (WoWLAN) needs separate support. WOL across the internet is out of scope. |
-| Wi-Fi Direct | **not offered** | the spec says "expose only when real compatibility is proven"; it cannot be verified, so only same-LAN connections are supported (T094: BLOCKED). |
-| Audio output device switching | workaround | no public API, so it opens the Windows sound settings. |
-| Detailed media control (seek/rate) | conditional | only apps that expose it through GSMTC; otherwise "unsupported" is returned. |
-| YouTube / Spotify | limited | opens the official web/app; playback control only through GSMTC. No login or subscription-limit circumvention, and opening a URL is never reported as "playback started". |
-| Full-screen / rate / monitor choice for PC video | conditional | supported through VLC arguments when VLC is installed; the default player is only opened. |
-| Music visualiser | conditional | needs consent in Studio settings; DRM-protected output may not be analysable; silence draws nothing. |
-| Simultaneous video decoding (tablet) | limited | 2 at a time; more tiles show a still frame. HEVC/AV1 depends on the device decoder and shows an error when unsupported. |
+| CPU 패키지 온도·전력·전압, 보드 팬/전압 | 조건부 | 관리자 권한 필요. Studio → 센서 → *센서 도우미* (UAC 1회). LibreHardwareMonitor 0.9.5+는 CPU 센서에 별도 PawnIO 드라이버가 필요할 수 있습니다 (자동 설치하지 않음). 없으면 '권한 필요'로 표시. |
+| 게임 FPS/프레임타임 (PresentMon) | 조건부 | Windows ETW 접근을 위해 관리자 또는 *Performance Log Users* 그룹이 필요할 수 있습니다. 엔진은 일반 권한이므로 실패 시 '권한 필요'로 표시. 측정 대상은 전면 프로세스입니다. |
+| NVIDIA GPU 상세 (NVML) | 조건부 | NVIDIA 드라이버 필요. GeForce에서는 일부 항목(팬, 스로틀 사유 등)이 미지원일 수 있으며 항목별로 '미지원' 표시. GPU Hot Spot은 NVML이 아니라 LHM 경유. |
+| 외장 모니터 밝기 | 조건부 | DDC/CI 지원 모니터 + 모니터 OSD에서 DDC/CI 켜짐 필요. 노트북 패널은 WMI. 모니터 끄기는 '전체 모니터'만 지원(개별 모니터 전원 X). |
+| SMART/디스크 건강 | 부분 | LHM 저장장치 센서로 제공되는 항목만. USB 브리지 뒤 HDD는 읽지 못할 수 있음. |
+| Wi‑Fi 신호 세기 | 미구현 | 센서 카탈로그에 없음 (향후 WLAN API). |
+| Wake-on-LAN | 조건부 | BIOS/NIC/빠른 시작/ErP 설정 의존. S3/S4/S5 별 실기기 검증 필요. Wi‑Fi WOL(WoWLAN)은 별도 지원 필요. 인터넷 너머 WOL은 범위 밖. |
+| Wi‑Fi Direct | **미제공** | 명세상 "실제 호환이 입증될 때만 노출". 검증할 수 없어 노출하지 않으며 동일 LAN 연결만 지원합니다. (T094: BLOCKED) |
+| 오디오 출력 장치 전환 | 대안 | 공식 API가 없어 Windows 소리 설정을 엽니다. |
+| 미디어 세부 제어 (위치/속도) | 조건부 | Windows 미디어 컨트롤(GSMTC)을 지원하고 해당 기능을 공개한 앱만. 지원하지 않으면 '미지원' 응답. |
+| YouTube/Spotify | 범위 제한 | 공식 웹/앱을 열고, 재생 제어는 GSMTC를 통해서만. 로그인·구독 제한 우회 없음. URL을 연 것을 '재생 시작'으로 간주하지 않음. |
+| PC 영상 전체화면/속도/모니터 지정 | 조건부 | VLC 설치 시 VLC 인수로 지원. 기본 플레이어는 열기만 합니다. |
+| 음악 시각화 | 조건부 | Studio 설정에서 동의해야 동작. DRM 보호 출력은 분석 불가할 수 있음. 무음이면 아무것도 그리지 않음. |
+| 동시 영상 디코딩 (태블릿) | 제한 | 동시 2개. 초과 타일은 정지 화면. HEVC/AV1 등은 기기 디코더에 따라 재생 불가 → 오류 표시. |
 
-## 3. Design substitutions (ADR summary, details in CHANGELOG.md)
+## 3. 설계상 대체 (ADR 요약, 상세: CHANGELOG.md)
+- **Room → 원자적 파일 캐시**: 태블릿 구성 캐시는 해시 검증 후 임시 파일 → rename으로 원자 전환합니다 (이전 revision 보존). 기능 동등, 빌드 복잡도 감소.
+- **Android 다중 모듈 → 단일 모듈 + 패키지 분리** (protocol/net/data/ui).
+- **Inno Setup → NSIS 3** (Linux에서 빌드 가능, 동등 기능).
+- **Kotlin Gradle 툴체인**: AGP 8.13 / Kotlin 2.2.20 / Compose BOM 2025.10 (안정 조합 고정). AGP 9.x는 구조 변경 위험으로 보류.
+- **자동화 규칙·매크로는 프로필 revision에 포함** (별도 테이블 대신) → 원자적 적용·내보내기 일관성.
 
-- **Room → atomic file cache** — the tablet cache verifies the hash, writes a temp file and renames atomically
-  (previous revision kept). Same guarantees, less build complexity.
-- **Android multi-module → one module with packages** (`protocol`, `net`, `data`, `ui`).
-- **Inno Setup → NSIS 3** (buildable on Linux, equivalent features).
-- **Kotlin/Gradle toolchain pinned** — AGP 8.13 / Kotlin 2.2.20 / Compose BOM 2025.10; AGP 9 is deferred as too risky.
-- **Rules and macros live inside the profile revision** (instead of separate tables) → atomic apply and consistent
-  export.
-- **Themes are data, not code** — `themes/builtin/*.json` + one renderer (`themes/runtime/themefx.js`); community themes
-  arrive as `.traytheme` packs whose content is validated. Consequence: a theme can't add behaviour, only looks.
+## 4. Studio 편집기 제한
+- 다중 선택은 삭제/복사용이며, 드래그 이동은 한 번에 한 타일.
+- 이미지 크롭 편집기는 없음(채우기/맞추기/아이콘 모드). 영상 썸네일 자동 생성 없음(포스터 이미지 수동 지정).
+- 세로 모드는 같은 격자를 세로 화면에 맞춰 표시합니다(별도 세로 레이아웃 편집 없음).
+- 100페이지/2,000타일: 검증·직렬화·역직렬화는 자동 테스트로 확인(수백 ms), Studio/태블릿 UI 성능은 미측정.
 
-## 4. Studio editor limitations
+## 5. 보안·배포
+- **코드 서명 없음**: Windows 설치 파일은 서명되지 않았습니다 → SmartScreen 경고 가능. SHA256SUMS.txt로 확인하세요. (유료 인증서는 구매하지 않았습니다.)
+- **APK는 개발자 릴리스 키로 서명** (디버그 키 아님). 키 파일과 비밀번호는 저장소에 포함되지 않으며, 동일 키를 보관해야 이후 업데이트가 가능합니다.
+- 페어링 후 인증은 TLS 공개키 고정(pin) + 기기 토큰(서버는 HMAC 해시만 저장)입니다. 상호 TLS(클라이언트 인증서)는 사용하지 않습니다.
+- 동시 연결은 최대 4세션(기기당 1세션)이며, 기본 지원은 PC 1대 + 태블릿 1대입니다.
 
-- Multi-select is for delete/copy; dragging moves one tile at a time.
-- No image crop editor (fill / fit / icon modes). No automatic video thumbnails (poster image is set by hand).
-- Portrait mode shows the same grid rotated; there is no separate portrait layout editor (the phone build uses a flow
-  grid instead).
-- 100 pages / 2,000 tiles: validation, serialisation and deserialisation are covered by automated tests (hundreds of
-  ms); Studio and tablet UI performance at that size is unmeasured.
 
-## 5. Security and distribution
+## v1.1.0 (HTML UI) 관련
+- **Android 플레이어 화면이 HTML(WebView)로 바뀌었습니다.** 영상 타일·배경 영상은 이제 기기의 Android System WebView `<video>`로 재생되므로, 지원 코덱은 WebView 버전에 따릅니다 (H.264/AAC MP4 권장). Media3/Coil 의존성은 제거되었습니다.
+- **Windows Studio 화면이 HTML(WebView2)로 바뀌었습니다.** Windows 11과 대부분의 Windows 10에는 WebView2 런타임이 기본 포함되어 있습니다. 런타임이 없으면 Studio는 자동으로 기존(클래식 WPF) 화면으로 실행되며, `TrayControlDeck.Studio.exe --classic`으로 강제할 수도 있습니다.
+- 두 HTML UI는 Linux 컨테이너의 Chromium(Playwright)에서 **미리보기용 모의 데이터**로 렌더링해 레이아웃과 JS 오류(0건)를 확인했습니다 (`evidence/ui-preview`, `evidence/studio-preview`). 실제 WebView/WebView2·실제 엔진 데이터로의 동작은 실기기에서 확인이 필요합니다.
+- Studio의 페이지 끌어서 순서 바꾸기는 HTML5 드래그앤드롭을 사용합니다. 터치스크린 PC에서는 ▲▼ 버튼을 사용하세요.
 
-- **No code signing** — the Windows installer is unsigned, so SmartScreen may warn. Check `SHA256SUMS.txt`. (No paid
-  certificate was purchased.)
-- **The APK is signed with a developer release key** (not a debug key). The key file and password are not in the
-  repository, and the same key must be kept for updates.
-- After pairing, authentication is TLS public-key pinning plus a device token (the server stores only its HMAC hash).
-  Mutual TLS (client certificates) is not used.
-- At most 4 concurrent sessions (one per device); the supported setup is one PC + one tablet/phone.
-- The theme hub is a plain HTTPS download from the project website; it never receives device identity, and the engine
-  refuses anything that is not https (a loopback dev hub excepted), oversized, or failing validation.
+## v1.4.0 다국어(i18n) — 구현 범위와 미검증 항목
 
-## 6. v1.1.0 HTML UI notes
+지원 언어는 **ko, en, ja, zh-CN 4개**입니다. 각 언어 파일은 `i18n/{ko,en,ja,zh-CN}.json`이며
+`scripts/i18n-check.py`가 키·보간 변수 일치와 미번역(한글 잔존)을 검사합니다.
 
-- The Android player UI is HTML in a WebView. Video tiles and background video now play through the device's Android
-  System WebView `<video>`, so codecs follow the WebView version (H.264/AAC MP4 recommended). Media3/Coil were removed.
-- The Windows Studio UI is HTML in WebView2. Most Windows 10/11 machines have the runtime; when it is missing Studio
-  falls back to the classic WPF screens, and `TrayControlDeck.Studio.exe --classic` forces them.
-- Both HTML UIs were checked in Chromium (Playwright) in the Linux container with **mock data** — layout and zero JS
-  errors (`evidence/ui-preview`, `evidence/studio-preview`). Real WebView/WebView2 behaviour with real engine data
-  needs a device.
-- Reordering pages in Studio uses HTML5 drag and drop; on a touch-screen PC use the ▲▼ buttons.
+### 검증됨 (이 컨테이너에서 실제 실행)
+- 카탈로그 1,395키 × 4개 언어: 키/보간/복수형 일치, 미번역 0 — `i18n-check.py` PASS.
+- Studio HTML UI 13개 화면 + 태블릿/폰 화면 4종을 헤드리스 Chromium으로 렌더: en/ja/zh-CN 모두
+  **DOM 한글 0자, JS 오류 0**. 스크린샷 `evidence/i18n-preview/`.
+- 소스에 화면용 한글 리터럴 0 (UI/앱 JS, C#·Kotlin·NSIS는 주석 제외 스캔).
 
-## 7. Licence and distribution
+### 미검증 (빌드 도구·서명키·실기기 없음 → 컴파일조차 못 함)
+- `TRAY_Control_Deck_Setup(_EN).exe`, `_Tablet(_EN).apk`, `_Phone(_EN).apk` **6종 실빌드 미실행**.
+  `build-all.sh`는 수정했지만 이 컨테이너에 .NET SDK/JDK/Android SDK/makensis가 없습니다.
+- NSIS 언어 선택 다이얼로그(`MUI_LANGDLL_DISPLAY`)와 4개 언어 LangString: **소스만 작성, makensis 미실행**.
+- C# `ErrorCodes.Message/Hint(lang)`, `hello.locale` 세션 언어, Android `DEFAULT_LANG`·`values-*`:
+  **소스만 작성, 컴파일·단위 테스트 미실행** (.NET/Android 테스트 전부 미실행).
+- 실기기에서 WebView2/Android WebView가 실제로 해당 언어 글꼴을 표시하는지, 레이아웃이 넘치지 않는지는
+  스크린샷(Chromium) 기준 근사이며 실기기 미확인입니다.
 
-- **MIT License** — Copyright (c) 2026 TRAY. [LICENSE](../LICENSE) · third-party notices
-  [LICENSES/THIRD_PARTY_NOTICES.md](../LICENSES/THIRD_PARTY_NOTICES.md).
-- Public repository: <https://github.com/traydev0328/tray-control-deck> · website and theme store:
-  <https://tray-control-deck.pages.dev> (`/themes`).
-- Items marked unverified stay in this list until a device test proves them; when it does, the entry is updated with
-  the device, OS, build SHA-256 and a screenshot.
+### 부분 구현 (한국어 문구가 남아 있는 영역)
+- **클래식 WPF 대체 화면**(`Views/*.cs`, `MainWindow.xaml.cs`): 리소스화하지 않았습니다. WebView2가 없는
+  PC에서만 나타나며 한국어로 표시됩니다.
+- **C# 엔진 사용자 문구 일부**: `ProfileValidator`(검증 오류 메시지), `Weather.Describe`, `ThemePackage` 오류,
+  트레이 메뉴·풍선 알림, `SensorHelper` 메시지는 아직 한국어입니다. `ErrorCodes`만 4개 언어입니다.
+  → 영어 UI에서 검증 오류 문구가 한국어로 보일 수 있습니다.
+- **Android 네이티브 진단 문구**: `DeckClient`의 연결 진행/진단 상세 문자열과 `WebDeck` 진단 행 제목은 한국어.
+  (연결 상태 라벨·페어링 오류·스캐너 안내는 4개 언어 적용)
+- **문서**: `README_EN.md`, `RELEASE_NOTES_EN.md`만 영문 제공. 일본어·중국어 문서는 없습니다.
+- 추가 언어(zh-TW, es, fr, de)는 100% 번역 보증이 어려워 넣지 않았습니다.
+
+### 번역 품질 관련
+- 영어는 문장형(sentence case) 소프트웨어 관례로 작성했고, 위험 안내(종료·재부팅·기기 해제·백업 복구)는
+  의미를 약화하지 않았습니다.
+- 일부 기술 용어는 용어집(`i18n/GLOSSARY.md`)을 따랐습니다. 검토가 필요한 애매한 표현은
+  `RELEASE_NOTES_EN.md`가 아니라 최종 보고에 목록으로 정리했습니다.
+- 테마 36종의 `i18n.en/ja/zh-CN` 설명·태그는 번역했지만, 사용자가 직접 만든 테마의 설명은 번역 대상이 아닙니다.
+
+
+## v1.5.0 — 구현 범위와 미검증 항목
+
+### 이번에 실제로 동작하는 것 (코드 경로)
+- 앱 안 업데이트: 공개 매니페스트 파싱 → 대상 선택(플랫폼·패키지·판) → 승인 후 내려받기 → 스트리밍 SHA-256 검증 → 설치.
+  PC가 같은 판의 Android APK를 캐시하고 `/v1/update/<file>`(Bearer 필요)로 제공하며, 기기는 수신 후 해시 확인 → 설치.
+- OBS(obs-websocket v5) 상태/제어, Discord 로컬 RPC 음소거·헤드셋, SMTC 미디어 센서, 범용 프로토콜 액션 5종,
+  테마 `fx.audio` 반응, 햅틱 패턴, Linux/macOS 호스트와 브라우저 Studio·웹 덱.
+
+### 미검증 (이 컨테이너에 .NET/JDK/Android SDK/실기기가 없음)
+- Windows/Linux/macOS/Android 빌드는 GitHub Actions가 수행한다. 이 문서를 쓰는 환경에서는 `dotnet build`조차 실행할 수 없어
+  컴파일 결과는 해당 워크플로 실행 로그로만 확인된다.
+- Linux·macOS 호스트와 `/studio`, `/deck`(PWA)은 실기기 브라우저에서 열어 보지 못했다. iOS Safari의 인증서 예외 처리와
+  홈 화면 추가 동작도 미확인이다.
+- OBS·Discord 연동은 실제 OBS/Discord가 설치된 PC에서의 왕복 시험이 필요하다. Discord RPC는 앱(클라이언트 ID) 승인 범위에 따라
+  `GET_VOICE_SETTINGS`가 거부될 수 있으며, 그때는 오류를 그대로 표시하고 기존 핫키 액션을 쓰게 된다.
+
+### 다국어 범위 (정직한 수치)
+- 웹 UI(Studio·조작대·패치노트·업데이트 창): 4개 언어 100% — `i18n-check.py`가 강제한다.
+- Android 네이티브 문구: 100% — `Ui.kt`가 같은 카탈로그에서 생성된다.
+- 엔진 문구: 트레이·검증·날씨·테마팩·업데이트·연동·프로토콜 액션은 카탈로그(`Loc`)로 번역됨. 나머지 엔진 클래스
+  (`ActionDispatcher`의 기존 메시지, 센서 표시 이름, PDH/GPU 센서 노트 등)는 아직 한국어 리터럴이다.
+- **클래식 WPF 대체 화면**(`Views/*.cs`, `MainWindow.xaml.cs`)은 아직 한국어다(704개 리터럴). WebView2가 없는 PC에서만 나타난다.
+- 정확한 커버리지는 `python3 scripts/i18n-source-coverage.py [--verbose]`로 확인한다. 미번역 문구는 한국어로 폴백한다.
+
+### 배포 관련
+- Windows 설치 파일은 서명되지 않았다(SmartScreen 경고). APK는 시크릿이 없으면 **디버그 키 테스트 서명**이며 워크플로 요약에 표시된다.
+- `.ipa`는 만들지 않는다(Apple Developer 인증서 필요). iOS는 PWA로 지원한다.
+- Linux는 `brightnessctl`·`playerctl`·`wpctl`/`pactl`이 있을 때만 해당 기능이 동작하고, 없으면 CAPABILITY_UNSUPPORTED로 보고한다.
+  입력 주입(SendInput)·DDC/CI·NVML·PresentMon·WASAPI 분석은 Windows 전용이다.

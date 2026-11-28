@@ -1,8 +1,76 @@
 // Core: host bridge (WebView2 postMessage), the draft document (undo/redo, autosave, apply), and a small UI kit.
 import { icon } from './icons.js';
-import { i18n, locale } from './i18n.js';
-export { icon, i18n, locale };
+import { MESSAGES } from './i18n/messages.js';
+export { icon };
 window.trayIcon = icon;
+
+// ───────────────────────── i18n ─────────────────────────
+// Language choice: user selection > build default (English edition) > OS language > English (ko only when Korean).
+// The catalogue is generated from i18n/ko.json + i18n/en.json into ./i18n/messages.js (no fetch: CSP connect-src 'none').
+const LANGS = ['ko', 'en', 'ja', 'zh-CN'];
+const TAGS = { ko: 'ko-KR', en: 'en-US', ja: 'ja-JP', 'zh-CN': 'zh-CN' };
+const LANG_KEY = 'tray.studio.lang';
+const langSubs = new Set();
+/** Any OS tag maps onto one of the shipped catalogues; anything else falls back to English. */
+function normLang(tag) {
+  const t = String(tag || '').toLowerCase();
+  if (t.startsWith('ko')) return 'ko';
+  if (t.startsWith('ja')) return 'ja';
+  if (t.startsWith('zh')) return t.includes('tw') || t.includes('hk') || t.includes('hant') ? 'zh-CN' : 'zh-CN';
+  return 'en';
+}
+const urlLang = (() => { try { return new URLSearchParams(location.search).get('lang') || ''; } catch { return ''; } })();
+const storedLang = (() => { try { return localStorage.getItem(LANG_KEY) || ''; } catch { return ''; } })();
+const buildLang = LANGS.includes(window.__TRAY_DEFAULT_LANG__) ? window.__TRAY_DEFAULT_LANG__ : '';
+const osLang = () => normLang((navigator.languages && navigator.languages[0]) || navigator.language || 'en');
+/** BCP-47 tag handed to Intl — never a hard-coded 'ko-KR'. */
+export const locale = () => TAGS[lang] || 'en-US';
+export let lang = LANGS.includes(urlLang) ? urlLang
+  : LANGS.includes(storedLang) ? storedLang
+  : buildLang || osLang();
+document.documentElement.lang = lang;
+/** Current choice for the settings screen: 'auto' | 'ko' | 'en'. */
+export const langChoice = () => { try { return localStorage.getItem(LANG_KEY) || 'auto'; } catch { return 'auto'; } };
+export function setLang(choice) {
+  try { localStorage.setItem(LANG_KEY, choice); } catch { }
+  const next = choice === 'auto' ? (buildLang || osLang()) : normLang(choice);
+  if (next !== lang) { lang = next; document.documentElement.lang = lang; }
+  for (const fn of langSubs) { try { fn(lang); } catch (e) { console.error(e); } }
+}
+export function onLang(fn) { langSubs.add(fn); return () => langSubs.delete(fn); }
+function lookup(key) {
+  const cur = MESSAGES[lang] || {};
+  if (key in cur) return cur[key];
+  const base = MESSAGES.ko || {};
+  if (key in base) { if (window.__TRAY_DEV__) console.warn('[i18n] missing in ' + lang + ': ' + key); return base[key]; }
+  console.warn('[i18n] unknown key: ' + key);
+  return key;
+}
+const fill = (msg, params) => params ? String(msg).replace(/\{(\w+)\}/g, (m, k) => (params[k] == null ? m : String(params[k]))) : String(msg);
+/** Translate a catalogue key. Plural entries ({one, other}) pick by params.count. */
+export function t(key, params) {
+  let v = lookup(key);
+  if (v && typeof v === 'object') { const n = Number(params?.count); v = n === 1 ? (v.one ?? v.other) : (v.other ?? v.one); }
+  return fill(v ?? key, params);
+}
+/** Translate with a count (plural-aware). */
+export const tn = (key, count, params) => t(key, { count, ...(params || {}) });
+
+// ───────────────────────── action catalogue names ─────────────────────────
+// The engine sends one neutral catalog (type + Korean name/category); the UI shows it in the reader's language.
+// Every action type has action.<type>.name in i18n/*.json (checked by scripts/i18n-check.py).
+// The engine marks each action with categoryKey ("app", "media", …); nothing here depends on Korean text.
+export const actionName = c => { const key = 'action.' + c.type + '.name'; return t(key); };
+export const actionCategory = c => { const key = 'action.cat.' + (c.categoryKey || 'other'); return t(key); };
+/** "[media] Play/Pause" — the label every action picker shows. */
+export const actionLabel = c => `[${actionCategory(c)}] ${actionName(c)} — ${c.type}`;
+/** Number in the current locale. */
+export const fmtNumber = (v, opts) => new Intl.NumberFormat(locale(), opts).format(v);
+/** Date/time in the current locale (ISO string or Date). */
+export const fmtDateTime = (d, opts) => new Intl.DateTimeFormat(locale(), opts).format(d instanceof Date ? d : new Date(d));
+/** Weekday/month names come from Intl, so both languages are correct without a table. */
+export const fmtWeekday = d => fmtDateTime(d, { weekday: 'long' });
+export const fmtMonth = d => fmtDateTime(d, { month: 'long' });
 
 // ───────────────────────── host bridge ─────────────────────────
 const wv = window.chrome?.webview;
@@ -12,13 +80,40 @@ const evtHandlers = new Map();
 export function onHost(ev, fn) { if (!evtHandlers.has(ev)) evtHandlers.set(ev, new Set()); evtHandlers.get(ev).add(fn); return () => evtHandlers.get(ev).delete(fn); }
 wv?.addEventListener('message', e => {
   const m = e.data;
-  if (m && m.id) { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); m.ok ? p.res(m.result) : p.rej(new Error(m.error || i18n('오류'))); return; }
+  if (m && m.id) { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); m.ok ? p.res(m.result) : p.rej(new Error(m.error || t('common.error'))); return; }
   if (m && m.event) for (const fn of evtHandlers.get(m.event) || []) { try { fn(m.body); } catch (err) { console.error(err); } }
 });
+// Two transports, one API: WebView2 postMessage on Windows, HTTP + server-sent events when the page is served by the
+// engine itself (Linux/macOS host or any browser). The engine answers both from the same handler table.
+const httpMode = !wv;
+if (httpMode && typeof EventSource !== 'undefined') {
+  try {
+    const es = new EventSource('api/studio/events');
+    es.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m && m.event) for (const fn of evtHandlers.get(m.event) || []) { try { fn(m.body); } catch (err) { console.error(err); } }
+    };
+  } catch (e) { console.warn('studio events unavailable', e); }
+}
 export function host(op, args = {}) {
-  if (!wv) return Promise.reject(new Error(i18n('Studio 호스트(WebView2) 없이 열렸습니다')));
+  if (!wv) {
+    if (op === 'dialog.open' || op === 'dialog.save') {
+      // No native file picker in a browser page: say so instead of hanging, and let the field be typed.
+      toast(t('studio.core.dialogsUnavailable'), 'info');
+      return Promise.resolve(op === 'dialog.save' ? null : []);
+    }
+    const id = ++seq;
+    return fetch('api/studio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, op, args }) })
+      .then(async r => {
+        if (!r.ok) throw new Error(`${op}: HTTP ${r.status}`);
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || t('common.error'));
+        return j.result;
+      });
+  }
   return new Promise((res, rej) => { const id = ++seq; pending.set(id, { res, rej }); wv.postMessage({ id, op, args }); });
 }
+export const browserMode = httpMode;
 /** Engine IPC call (throws on error). */
 export const E = (method, params = null, timeoutMs = 30000) => host('engine', { method, params, timeoutMs });
 /** Engine IPC call that shows the error as a toast and returns null. */
@@ -43,7 +138,7 @@ export async function refreshCache() {
 // ───────────────────────── draft document ─────────────────────────
 export const doc = {
   P: null, pageId: null, dirty: false, saving: false, applied: 0, ack: 0, issues: [],
-  undoStack: [], redoStack: [], subs: new Set(), statusSubs: new Set(),
+  undoStack: [], redoStack: [], undoLabels: [], redoLabels: [], subs: new Set(), statusSubs: new Set(),
   onChange(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
   emit() { for (const fn of this.subs) { try { fn(); } catch (e) { console.error(e); } } },
   status(s) { for (const fn of this.statusSubs) fn(s); },
@@ -54,16 +149,16 @@ export const doc = {
     const st = await E('status.get');
     this.applied = st?.revision || 0;
     if (this.P && (!this.pageId || !this.P.pages.some(p => p.pageId === this.pageId))) this.pageId = this.pagesSorted()[0]?.pageId || null;
-    this.undoStack = []; this.redoStack = []; this.dirty = false;
+    this.undoStack = []; this.redoStack = []; this.undoLabels = []; this.redoLabels = []; this.dirty = false;
     await this.validateNow();
     this.emit();
   },
   /** Every edit goes through here so it is undoable and autosaved (meaningful units, 100 deep). */
   mutate(what, fn) {
     if (!this.P) return;
-    this.undoStack.push(JSON.stringify(this.P));
-    if (this.undoStack.length > 100) this.undoStack.shift();
-    this.redoStack = [];
+    this.undoStack.push(JSON.stringify(this.P)); this.undoLabels.push(what);
+    if (this.undoStack.length > 100) { this.undoStack.shift(); this.undoLabels.shift(); }
+    this.redoStack = []; this.redoLabels = [];
     fn(this.P);
     this.touch(what);
   },
@@ -71,13 +166,15 @@ export const doc = {
     this.dirty = true; this.saving = true;
     clearTimeout(this._save); this._save = setTimeout(() => this.save(), 800);
     clearTimeout(this._val); this._val = setTimeout(() => this.validateNow().then(() => this.emit()), 200);
-    this.status(i18n('편집: {1}', { 1: what }));
+    this.status(t('studio.core.editStatus', { what }));
     this.emit();
   },
   get canUndo() { return this.undoStack.length > 0; },
   get canRedo() { return this.redoStack.length > 0; },
-  undo() { if (!this.canUndo) return; this.redoStack.push(JSON.stringify(this.P)); this.P = JSON.parse(this.undoStack.pop()); this.touch(i18n('실행 취소')); },
-  redo() { if (!this.canRedo) return; this.undoStack.push(JSON.stringify(this.P)); this.P = JSON.parse(this.redoStack.pop()); this.touch(i18n('다시 실행')); },
+  undo() { if (!this.canUndo) return; const l = this.undoLabels.pop(); this.redoStack.push(JSON.stringify(this.P)); this.redoLabels.push(l); this.P = JSON.parse(this.undoStack.pop()); this.touch(t('studio.core.undoLabel', { what: l || '' })); },
+  redo() { if (!this.canRedo) return; const l = this.redoLabels.pop(); this.undoStack.push(JSON.stringify(this.P)); this.undoLabels.push(l); this.P = JSON.parse(this.redoStack.pop()); this.touch(t('studio.core.redoLabel', { what: l || '' })); },
+  /** Jump back n steps at once (history panel). */
+  undoSteps(n) { for (let i = 0; i < n && this.canUndo; i++) { const l = this.undoLabels.pop(); this.redoStack.push(JSON.stringify(this.P)); this.redoLabels.push(l); this.P = JSON.parse(this.undoStack.pop()); } this.touch(tn('studio.core.undoSteps', n)); },
   async validateNow() {
     if (!this.P) { this.issues = []; return; }
     try { this.issues = await host('profile.validate', { profile: this.P }) || []; } catch { /* keep previous */ }
@@ -85,17 +182,17 @@ export const doc = {
   async save() {
     clearTimeout(this._save);
     if (!this.P) return;
-    try { await E('profile.saveDraft', { profile: this.P }); this.saving = false; this.status(i18n('초안 저장됨 {1}', { 1: new Date().toLocaleTimeString(locale(), { hour12: false }) })); this.emit(); }
-    catch (e) { this.status(i18n('초안 저장 실패: {1}', { 1: e.message })); }
+    try { await E('profile.saveDraft', { profile: this.P }); this.saving = false; this.status(t('studio.core.draftSaved', { time: new Date().toLocaleTimeString(locale(), { hour12: false }) })); this.emit(); }
+    catch (e) { this.status(t('studio.core.draftSaveFailed', { message: e.message })); }
   },
   /** Validates on the engine, commits a new revision and pushes it to tablets. Success is final only after ACK. */
   async apply() {
-    if (!this.P) return { ok: false, msg: i18n('프로필 없음') };
+    if (!this.P) return { ok: false, msg: t('studio.core.noProfile') };
     await this.save();
-    const r = await E('profile.apply', { profile: this.P, note: i18n('Studio 적용') });
-    if (r?.ok) { this.applied = r.revision; this.P.revision = r.revision; this.dirty = false; this.emit(); return { ok: true, msg: i18n('r{1} 적용됨 — 태블릿 수신 확인(ACK) 대기 중', { 1: r.revision }) }; }
-    const issues = (r?.issues || []).slice(0, 12).map(i => `• ${i.path}: ${i.message}`);
-    return { ok: false, msg: i18n('검증 실패로 적용하지 않았습니다 (이전 정상 구성 유지):\n{1}', { 1: issues.join('\n') }) };
+    const r = await E('profile.apply', { profile: this.P, note: t('studio.core.applyNote') });
+    if (r?.ok) { this.applied = r.revision; this.P.revision = r.revision; this.dirty = false; this.emit(); return { ok: true, msg: t('studio.core.appliedWaitingAck', { revision: r.revision }) }; }
+    const issues = (r?.issues || []).slice(0, 12).map(i => '• ' + i.path + ': ' + i.message);
+    return { ok: false, msg: t('studio.core.applyInvalid', { issues: issues.join('\n') }) };
   },
 };
 export const newId = p => p + crypto.getRandomValues(new Uint8Array(4)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '');
@@ -114,13 +211,13 @@ export const mk = {
   control: (o = {}) => ({ target: 'audio.master', min: 0, max: 100, step: 1, sensitivity: 1, deadZone: 0.15, vertical: false, ...o }),
   media: (o = {}) => ({ mode: 'tileLoop', muted: true, loop: true, ...o }),
   step: (o = {}) => ({ stepId: newId('').slice(0, 8), kind: 'action', delayMs: 0, count: 1, timeoutMs: 30000, onFailure: 'STOP', retries: 2, ...o }),
-  macro: (o = {}) => ({ macroId: newId('m'), name: i18n('매크로'), steps: [], timeoutSec: 300, allowLongRunning: false, ...o }),
-  rule: (o = {}) => ({ ruleId: newId('r'), name: i18n('규칙'), enabled: false, priority: 50, trigger: { type: 'foreground.app.changed', durationSec: 0 }, conditions: [], conditionMode: 'AND', actions: [], debounceMs: 1500, cooldownMs: 10000, respectManualOverride: true, allowHighRisk: false, needsReview: false, ...o }),
+  macro: (o = {}) => ({ macroId: newId('m'), name: t('studio.core.defaultMacroName'), steps: [], timeoutSec: 300, allowLongRunning: false, ...o }),
+  rule: (o = {}) => ({ ruleId: newId('r'), name: t('studio.core.defaultRuleName'), enabled: false, priority: 50, trigger: { type: 'foreground.app.changed', durationSec: 0 }, conditions: [], conditionMode: 'AND', actions: [], debounceMs: 1500, cooldownMs: 10000, respectManualOverride: true, allowHighRisk: false, needsReview: false, ...o }),
 };
 /** Adds a tile to the current page (or a new page if full), optionally with a tap action. Returns the tile id. */
 export function addTile(t, action) {
   const tile = mk.tile(t);
-  doc.mutate(i18n('타일 추가: {1}', { 1: tile.label || tile.kind }), p => {
+  doc.mutate(t('studio.core.addTileUndo', { label: tile.label || tile.kind }), p => {
     let pg = p.pages.find(x => x.pageId === doc.pageId) || p.pages[0];
     let cell = freeCell(pg);
     if (!cell) {
@@ -234,9 +331,9 @@ export function toggle(label, checked, onChange) {
 export function color(value, commit) {
   const valid = v => /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(v || '');
   const pick = h('input', { type: 'color' }); pick.value = valid(value) ? value.slice(0, 7) : '#808080';
-  const t = text(value ?? '', v => { const s = v.trim(); if (s && !valid(s)) { t.classList.add('bad'); setTimeout(() => t.classList.remove('bad'), 600); return; } commit(s || null); }, { placeholder: i18n('#RRGGBB (비우면 테마 색)') });
+  const t = text(value ?? '', v => { const s = v.trim(); if (s && !valid(s)) { t.classList.add('bad'); setTimeout(() => t.classList.remove('bad'), 600); return; } commit(s || null); }, { placeholder: '#RRGGBB' });
   pick.addEventListener('change', () => { t.value = pick.value.toUpperCase(); commit(t.value); });
-  return h('div', { class: 'color' }, pick, t, value ? btn('', () => commit(null), { cls: 'xs ghost clear', icon: 'close', tip: i18n('테마 색 사용') }) : null);
+  return h('div', { class: 'color' }, pick, t, value ? btn('', () => commit(null), { cls: 'xs ghost clear', icon: 'close', tip: t('studio.core.useThemeColor') }) : null);
 }
 export function seg(items, cur, onChange) {
   const el = h('div', { class: 'seg' }); const pill = h('span', { class: 'seg-pill' }); el.append(pill);
@@ -271,8 +368,8 @@ export function modal({ title, msg, body, icon: iconName = 'bell', danger = fals
   });
 }
 export const ask = (title, msg, opts = {}) => modal({ title, msg, icon: opts.icon || (opts.danger ? 'warn' : 'bell'), danger: opts.danger, cancelValue: false,
-  buttons: [{ label: opts.cancel || i18n('취소'), value: false, cls: 'ghost' }, { label: opts.ok || i18n('확인'), value: true, cls: opts.danger ? 'danger' : 'primary' }] });
-export const info = (title, msg, opts = {}) => modal({ title, msg, icon: opts.icon || 'check', danger: opts.danger, cancelValue: true, buttons: [{ label: i18n('확인'), value: true, cls: 'primary' }] });
+  buttons: [{ label: opts.cancel || t('common.cancel'), value: false, cls: 'ghost' }, { label: opts.ok || t('common.confirm'), value: true, cls: opts.danger ? 'danger' : 'primary' }] });
+export const info = (title, msg, opts = {}) => modal({ title, msg, icon: opts.icon || 'check', danger: opts.danger, cancelValue: true, buttons: [{ label: t('common.confirm'), value: true, cls: 'primary' }] });
 
 /** Popover anchored to an element; returns a close function. */
 export function popover(anchor, content) {
@@ -312,7 +409,8 @@ export function fmtValue(v, unit) {
     default: return (Math.round(v * 100) / 100) + (unit ? ' ' + unit : '');
   }
 }
-export const statusText = st => ({ UNSUPPORTED: i18n('미지원'), PERMISSION_REQUIRED: i18n('권한 필요'), STALE: i18n('지연'), UNAVAILABLE: 'N/A' }[st] || st);
+const STATUS_KEYS = { UNSUPPORTED: 'common.status.unsupported', PERMISSION_REQUIRED: 'common.status.permissionRequired', STALE: 'common.status.stale', UNAVAILABLE: 'common.status.unavailable' };
+export const statusText = st => STATUS_KEYS[st] ? t(STATUS_KEYS[st]) : st;
 export const hhmmss = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString(locale(), { hour12: false }); };
 export const ymdhm = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 export const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };

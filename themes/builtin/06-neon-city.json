@@ -59,5 +59,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Synthwave with a retro sunset and a neon grid.",
+      "tags": [
+        "Synthwave",
+        "Neon",
+        "Retro"
+      ]
+    },
+    "ja": {
+      "description": "レトロサンセットとネオングリッドのシンセウェーブ。",
+      "tags": [
+        "シンセウェーブ",
+        "ネオン",
+        "レトロ"
+      ]
+    },
+    "zh-CN": {
+      "description": "复古日落与霓虹网格的合成波。",
+      "tags": [
+        "合成波",
+        "霓虹",
+        "复古"
+      ]
+    }
   }
 }

@@ -55,5 +55,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Gaming RGB borders over a plasma background.",
+      "tags": [
+        "Gaming",
+        "RGB",
+        "Neon"
+      ]
+    },
+    "ja": {
+      "description": "ゲーミング RGB のボーダーとプラズマ背景。",
+      "tags": [
+        "ゲーミング",
+        "RGB",
+        "ネオン"
+      ]
+    },
+    "zh-CN": {
+      "description": "游戏 RGB 边框配等离子背景。",
+      "tags": [
+        "游戏",
+        "RGB",
+        "霓虹"
+      ]
+    }
   }
 }

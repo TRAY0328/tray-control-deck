@@ -32,7 +32,7 @@ public static class Ui
     {
         var b = new Button { Content = text, ToolTip = tip };
         if (style != null) b.Style = S(style);
-        b.Click += async (_, _) => { b.IsEnabled = false; try { await onClick(); } catch (Exception ex) { MessageBox.Show(ex.Message, TrayDeck.Core.L10n.T("오류")); } finally { b.IsEnabled = true; } };
+        b.Click += async (_, _) => { b.IsEnabled = false; try { await onClick(); } catch (Exception ex) { MessageBox.Show(ex.Message, "오류"); } finally { b.IsEnabled = true; } };
         return b;
     }
 

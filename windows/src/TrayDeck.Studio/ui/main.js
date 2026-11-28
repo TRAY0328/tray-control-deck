@@ -1,17 +1,32 @@
 // App shell: boot/connect, navigation with animated pill, top bar (draft/applied/ACK state), device approvals, shortcuts.
-import { host, onHost, onEngine, E, T, S, doc, h, ic, $, btn, toast, modal, ask, info, refreshCache } from './core.js';
-import { i18n, locale, setLang, getLang, onLang, toggleLang, applyStatic, LANG_NAMES } from './i18n.js';
+import { host, onHost, onEngine, E, T, S, doc, h, ic, $, btn, toast, modal, ask, info, refreshCache,
+  t, tn, locale, lang, langChoice, setLang, onLang } from './core.js';
 import { VIEWS } from './views.js';
 import { EditorView } from './editor.js';
+import { ThemeStudio } from './themestudio.js';
+import { MacroFlow } from './macroflow.js';
+import { initUpdate } from './update.js';
+import { showPatchNotes, patchNotesPending, markPatchNotesSeen } from './patch-notes.js';
 
-VIEWS.editor = { title: i18n('조작대 편집'), icon: 'grid', render: EditorView };
-// Labels are translation keys: buildNav() translates them, so a language switch can re-render them.
+/** Static markup in index.html carries data-i18n / data-i18n-title keys. */
+function applyStaticI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+  document.documentElement.removeAttribute('data-i18n-pending');
+}
+applyStaticI18n();
+
+VIEWS.editor = { titleKey: 'studio.nav.editor', icon: 'grid', render: EditorView };
+VIEWS.themes = { titleKey: 'studio.nav.themes', icon: 'palette', render: ThemeStudio };
+VIEWS.macros = { titleKey: 'studio.nav.macros', icon: 'zap', render: MacroFlow };
 const NAV = [
-  ['home', '홈 · 연결 상태', 'home'], ['editor', '조작대 편집', 'grid'], ['library', '버튼 라이브러리', 'layers'], ['sensors', '센서', 'chip'], // i18n-key: translated in buildNav()
-  ['media', '미디어', 'image'], ['macros', '매크로', 'zap'], ['automation', '자동화', 'refresh'], ['themes', '테마', 'palette'], ['ambient', '대기 화면', 'moon'], // i18n-key: translated in buildNav()
-  '-', ['connect', '연결 · 기기', 'link'], ['data', '데이터 · 백업', 'database'], ['logs', '진단 · 로그', 'list'], ['settings', '설정', 'settings'], // i18n-key: translated in buildNav()
+  ['home', 'studio.nav.home', 'home'], ['editor', 'studio.nav.editor', 'grid'], ['library', 'studio.nav.library', 'layers'], ['sensors', 'studio.nav.sensors', 'chip'],
+  ['media', 'studio.nav.media', 'image'], ['macros', 'studio.nav.macros', 'zap'], ['automation', 'studio.nav.automation', 'refresh'], ['themes', 'studio.nav.themes', 'palette'], ['ambient', 'studio.nav.ambient', 'moon'],
+  '-', ['connect', 'studio.nav.connect', 'link'], ['data', 'studio.nav.data', 'database'], ['logs', 'studio.nav.logs', 'list'], ['settings', 'studio.nav.settings', 'settings'],
 ];
 let current = null, scope = null;
+const SEEN_KEY = 'tray.studio.seenVersion';
 
 // ───────────────────────── theme (per-viewer convenience) ─────────────────────────
 const themeKey = 'tray.studio.theme';
@@ -19,37 +34,17 @@ function setTheme(t) { document.documentElement.dataset.theme = t; try { localSt
 try { setTheme(localStorage.getItem(themeKey) || 'dark'); } catch { setTheme('dark'); }
 $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
-// ───────────────────────── language (ko ↔ en) ─────────────────────────
-const langBtn = $('#langBtn');
-function paintLang() {
-  if (!langBtn) return;
-  langBtn.textContent = getLang() === 'ko' ? 'EN' : '한국어'; // i18n-raw: endonym, shown as it is
-  langBtn.title = i18n('언어 바꾸기: 한국어 ↔ English (현재: {1})', { 1: LANG_NAMES[getLang()] });
-  langBtn.setAttribute('aria-label', langBtn.title);
-}
-if (langBtn) langBtn.onclick = async () => {
-  setLang(getLang() === 'ko' ? 'en' : 'ko');
-  await T('settings.set', { key: 'ui.lang', value: getLang() }); // the tray and the next launch follow
-};
-onLang(() => {
-  document.title = i18n('TRAY Control Deck Studio');
-  buildNav(); paintLang(); refreshTop(); tickClock();
-  if (current) navigate(current);
-});
-paintLang();
-
 // ───────────────────────── nav ─────────────────────────
 const nav = $('#nav'), pill = $('.nav-pill');
 function buildNav() {
   nav.innerHTML = '';
   for (const n of NAV) {
     if (n === '-') { nav.append(h('div', { class: 'nav-sep' })); continue; }
-    const [key, label, iconName] = n;
-    nav.append(h('button', { class: 'nav-item' + (key === current ? ' on' : ''), dataset: { key }, title: i18n(label), onclick: () => navigate(key) }, ic(iconName), h('span', null, i18n(label))));
+    const [key, labelKey, iconName] = n;
+    nav.append(h('button', { class: 'nav-item' + (key === current ? ' on' : ''), dataset: { key }, onclick: () => navigate(key) }, ic(iconName), h('span', null, t(labelKey))));
   }
   movePill(nav.querySelector('.nav-item.on'));
 }
-buildNav();
 function movePill(el) { if (!el) return; pill.style.transform = `translateY(${el.offsetTop}px)`; pill.style.height = el.offsetHeight + 'px'; }
 addEventListener('resize', () => movePill(nav.querySelector('.nav-item.on')));
 
@@ -77,10 +72,13 @@ export async function navigate(key) {
   const page = h('div', { class: 'page' + (key === 'editor' ? ' split' : '') });
   root.append(page);
   try { await VIEWS[key].render(page, scope); }
-  catch (e) { console.error(e); page.innerHTML = ''; page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, i18n('오류')), h('p', null, e.message)))); }
+  catch (e) { console.error(e); page.innerHTML = ''; page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, t('common.error')), h('p', null, e.message)))); }
 }
 window.studioNavigate = navigate;
 onHost('navigate', ({ page }) => navigate(page));
+
+// Language change from the settings screen re-renders the shell and the current view immediately.
+onLang(() => { buildNav(); applyStaticI18n(); refreshTop(); if (doc.P && current) navigate(current); });
 
 // ───────────────────────── top bar ─────────────────────────
 $('#undoBtn').append(ic('undo')); $('#redoBtn').append(ic('redo'));
@@ -94,8 +92,8 @@ applyBtn.onclick = async () => {
     const { ok, msg } = await doc.apply();
     setStatus(msg);
     if (ok) { applyBtn.classList.remove('done'); void applyBtn.offsetWidth; applyBtn.classList.add('done'); toast(msg, 'ok'); }
-    else await info(i18n('적용 실패'), msg, { danger: true, icon: 'warn' });
-  } catch (e) { await info(i18n('적용 실패'), e.message, { danger: true, icon: 'warn' }); }
+    else await info(t('studio.apply.failedTitle'), msg, { danger: true, icon: 'warn' });
+  } catch (e) { await info(t('studio.apply.failedTitle'), e.message, { danger: true, icon: 'warn' }); }
   finally { applyBtn.classList.remove('busy'); }
 };
 $('#issueChip').onclick = () => { navigate('editor'); setTimeout(() => window.editorShowIssues?.(), 80); };
@@ -107,19 +105,18 @@ function refreshTop() {
   $('#profileName').textContent = P?.name || '—';
   const sc = $('#saveChip');
   sc.className = 'chip' + (doc.saving ? ' saving' : doc.dirty ? ' warn' : ' ok');
-  sc.textContent = doc.saving ? i18n('저장 중…') : doc.dirty ? i18n('초안 저장됨 · 미적용 (적용 r{1})', { 1: doc.applied }) : i18n('적용됨 r{1}', { 1: doc.applied });
+  sc.textContent = doc.saving ? t('studio.shell.saving') : doc.dirty ? t('studio.shell.draftNotApplied', { revision: doc.applied }) : t('studio.shell.applied', { revision: doc.applied });
   const lc = $('#linkChip');
-  if (doc.ack > 0) { lc.className = 'chip ' + (doc.ack === doc.applied ? 'ok' : 'warn'); lc.textContent = i18n('태블릿 수신 r{1}', { 1: doc.ack }) + (doc.ack === doc.applied ? ' ✓' : i18n(' (갱신 대기)')); }
-  else { lc.className = 'chip accent'; lc.textContent = i18n('태블릿: 미연결/미확인'); }
+  if (doc.ack > 0) { lc.className = 'chip ' + (doc.ack === doc.applied ? 'ok' : 'warn'); lc.textContent = t('studio.shell.tabletAck', { revision: doc.ack }) + (doc.ack === doc.applied ? ' ✓' : ' ' + t('studio.shell.ackPending')); }
+  else { lc.className = 'chip accent'; lc.textContent = t('studio.shell.tabletUnlinked'); }
   const errs = doc.issues.filter(i => i.severity === 'error').length;
-  const chip = $('#issueChip'); chip.classList.toggle('hidden', errs === 0); chip.innerHTML = ''; chip.append(ic('warn'), i18n('검증 오류 {1}건', { 1: errs }));
+  const chip = $('#issueChip'); chip.classList.toggle('hidden', errs === 0); chip.innerHTML = ''; chip.append(ic('warn'), tn('studio.shell.validationErrors', errs));
   $('#undoBtn').disabled = !doc.canUndo; $('#redoBtn').disabled = !doc.canRedo;
   applyBtn.classList.toggle('dirty', doc.dirty);
 }
 doc.onChange(refreshTop);
 
-function tickClock() { $('#clockText').textContent = new Date().toLocaleString(locale(), { hour12: false }); }
-tickClock(); setInterval(tickClock, 1000);
+setInterval(() => { $('#clockText').textContent = new Date().toLocaleString(locale(), { hour12: false }); }, 1000);
 
 // ───────────────────────── keyboard ─────────────────────────
 document.addEventListener('keydown', e => {
@@ -133,13 +130,13 @@ document.addEventListener('keydown', e => {
 });
 
 // ───────────────────────── engine events ─────────────────────────
-onEngine('profile.ack', b => { doc.ack = b.revision || 0; setStatus(i18n('태블릿이 r{1} 적용을 확인했습니다', { 1: doc.ack })); refreshTop(); });
-onEngine('profile.nack', b => setStatus(i18n('태블릿 적용 실패 r{1}: {2} {3} — 태블릿은 이전 화면을 유지합니다', { 1: b.revision, 2: b.code, 3: b.reason })));
-onEngine('device.connected', b => { setStatus(i18n('태블릿 연결됨: {1} ({2})', { 1: b.name, 2: b.address })); toast(i18n('태블릿 연결됨 · {1}', { 1: b.name }), 'ok'); });
-onEngine('device.disconnected', b => { setStatus(i18n('태블릿 연결 끊김: {1}', { 1: b.name })); doc.ack = 0; refreshTop(); });
+onEngine('profile.ack', b => { doc.ack = b.revision || 0; setStatus(t('studio.status.ackReceived', { revision: doc.ack })); refreshTop(); });
+onEngine('profile.nack', b => setStatus(t('studio.status.nack', { revision: b.revision, code: b.code, reason: b.reason })));
+onEngine('device.connected', b => { setStatus(t('studio.status.deviceConnected', { name: b.name, address: b.address })); toast(t('studio.status.deviceConnectedToast', { name: b.name }), 'ok'); });
+onEngine('device.disconnected', b => { setStatus(t('studio.status.deviceDisconnected', { name: b.name })); doc.ack = 0; refreshTop(); });
 onEngine('action.result', b => setStatus(`[${b.device}] ${b.actionType} → ${b.status} ${b.code ?? ''} ${b.message ?? ''}`));
 onEngine('confirm.request', async b => {
-  const ok = await ask(i18n('매크로 확인 요청'), b.message || '', { ok: i18n('계속'), cancel: i18n('중단'), icon: 'zap' });
+  const ok = await ask(t('studio.confirm.macroTitle'), b.message || '', { ok: t('studio.confirm.continue'), cancel: t('studio.confirm.abort'), icon: 'zap' });
   await T('confirm.answer', { confirmId: b.confirmId, accept: ok });
 });
 onEngine('pairing.request', b => askApprove(b));
@@ -149,11 +146,11 @@ async function askApprove(req) {
   const id = req.claimId; if (!id || asked.has(id)) return; asked.add(id);
   host('window.flash').catch(() => { });
   const body = h('div', { class: 'device-ask' }, h('div', { class: 'tab' }), h('dl', { class: 'kv' },
-    h('dt', null, i18n('이름')), h('dd', null, req.deviceName ?? ''), h('dt', null, i18n('모델')), h('dd', null, req.model ?? ''), h('dt', null, i18n('주소')), h('dd', null, req.address ?? '')));
-  const approve = await modal({ title: i18n('새 태블릿이 연결을 요청했습니다'), icon: 'tablet', body, msg: i18n('방금 직접 QR을 스캔한 기기가 맞으면 승인하세요. 모르는 기기라면 거절하세요.'), cancelValue: false,
-    buttons: [{ label: i18n('거절'), value: false, cls: 'danger' }, { label: i18n('승인'), value: true, cls: 'primary' }] });
+    h('dt', null, t('studio.pairing.name')), h('dd', null, req.deviceName ?? ''), h('dt', null, t('studio.pairing.model')), h('dd', null, req.model ?? ''), h('dt', null, t('studio.pairing.address')), h('dd', null, req.address ?? '')));
+  const approve = await modal({ title: t('studio.pairing.requestTitle'), icon: 'tablet', body, msg: t('studio.pairing.requestBody'), cancelValue: false,
+    buttons: [{ label: t('studio.pairing.reject'), value: false, cls: 'danger' }, { label: t('studio.pairing.approve'), value: true, cls: 'primary' }] });
   const res = await T('pairing.decide', { claimId: id, approve });
-  const m = res === true ? (approve ? i18n('기기를 승인했습니다 — 태블릿이 자동으로 연결됩니다') : i18n('연결을 거절했습니다')) : i18n('요청이 만료되었거나 이미 처리되었습니다');
+  const m = res === true ? (approve ? t('studio.pairing.approved') : t('studio.pairing.rejected')) : t('studio.pairing.expired');
   setStatus(m); toast(m, res === true && approve ? 'ok' : 'info');
 }
 
@@ -166,15 +163,15 @@ function engineCard(state, title, sub) {
 }
 async function connect() {
   $('#bootRetry').classList.add('hidden');
-  $('#bootMsg').textContent = i18n('엔진에 연결하는 중…');
-  $('#bootSub').textContent = i18n('엔진이 실행 중이 아니면 자동으로 시작합니다.');
+  $('#bootMsg').textContent = t('studio.shell.connectingEngine');
+  $('#bootSub').textContent = t('studio.shell.connectAutoStart');
   wasConnected = true; // the connected event that ConnectAsync raises is handled here, not by the reconnect path
   const ok = await host('engine.connect').catch(() => false);
   if (!ok) {
-    $('#bootMsg').textContent = i18n('엔진에 연결하지 못했습니다');
-    $('#bootSub').textContent = i18n('설치 상태를 확인하거나 다시 시도해 주세요. (트레이에 TRAY Control Deck 아이콘이 있는지 확인)');
+    $('#bootMsg').textContent = t('studio.shell.connectFailed');
+    $('#bootSub').textContent = t('studio.shell.connectFailedHint');
     $('#bootRetry').classList.remove('hidden');
-    engineCard('bad', i18n('엔진 연결 실패'), i18n('다시 시도해 주세요'));
+    engineCard('bad', t('studio.shell.engineFailed'), t('studio.shell.retryHint'));
     return;
   }
   await afterConnect(true);
@@ -183,7 +180,7 @@ async function afterConnect(first) {
   await doc.load();
   await refreshCache().catch(() => { });
   const st = S.status;
-  engineCard('ok', i18n('엔진 v{1} · 포트 {2}', { 1: st?.version ?? '?', 2: st?.port ?? '?' }), st?.hostName || '');
+  engineCard('ok', t('studio.shell.engineVersionPort', { version: st?.version ?? '?', port: st?.port ?? '?' }), st?.hostName || '');
   boot.classList.add('out');
   if (first) navigate(S.info?.startPage || 'home'); else if (current) navigate(current);
   for (const p of (await E('pairing.pending').catch(() => [])) || []) askApprove(p);
@@ -192,8 +189,8 @@ $('#bootRetry').onclick = connect;
 onHost('engine.state', async ({ connected }) => {
   if (!connected) {
     wasConnected = false;
-    engineCard('bad', i18n('엔진 연결 끊김'), i18n('재연결 중…'));
-    boot.classList.remove('out'); $('#bootMsg').textContent = i18n('엔진 연결이 끊어졌습니다 — 재연결 중…'); $('#bootSub').textContent = i18n('엔진이 다시 시작되면 자동으로 이어집니다. 오래 걸리면 다시 시도를 눌러 엔진을 시작하세요.');
+    engineCard('bad', t('studio.shell.engineDisconnected'), t('studio.shell.reconnecting'));
+    boot.classList.remove('out'); $('#bootMsg').textContent = t('studio.shell.disconnectedReconnecting'); $('#bootSub').textContent = t('studio.shell.disconnectedHint');
     $('#bootRetry').classList.remove('hidden');
   } else if (!wasConnected) { wasConnected = true; await afterConnect(false); }
 });
@@ -201,14 +198,38 @@ onHost('engine.state', async ({ connected }) => {
 // flush the debounced draft before the window closes
 window.studioBeforeClose = async () => { try { if (doc.saving) await doc.save(); } finally { host('flush.done').catch(() => { }); } };
 
+// ───────────────────────── first run: language onboarding ─────────────────────────
+// Shown once, before anything else, when the user has never chosen a language (no stored choice and
+// no ?lang override). Picking a language applies immediately and is remembered.
+const ONBOARD_KEY = 'tray.studio.langChosen';
+async function firstRunLanguage() {
+  let chosen = false;
+  try { chosen = localStorage.getItem(ONBOARD_KEY) === '1'; } catch { }
+  if (chosen || urlLangOverride()) return;
+  const items = [['ko', t('studio.settings.langKo')], ['en', t('studio.settings.langEn')], ['ja', t('studio.settings.langJa')], ['zh-CN', t('studio.settings.langZh')]];
+  const picked = await modal({
+    title: t('studio.onboarding.title'), msg: t('studio.onboarding.body'), icon: 'globe', cancelValue: lang,
+    buttons: items.map(([v, label]) => ({ label, value: v, cls: v === lang ? 'primary' : '' })),
+  });
+  try { localStorage.setItem(ONBOARD_KEY, '1'); } catch { }
+  setLang(picked);
+}
+function urlLangOverride() { try { return !!new URLSearchParams(location.search).get('lang'); } catch { return false; } }
+
 (async () => {
   try { S.info = await host('init'); S.catalog = S.info.catalog; } catch (e) { $('#bootMsg').textContent = e.message; return; }
-  // The engine keeps the chosen UI language so the tray menu and the next launch agree with it.
-  try {
-    const savedLang = await E('settings.get', { key: 'ui.lang' });
-    if (savedLang === 'ko' || savedLang === 'en') { if (savedLang !== getLang()) setLang(savedLang); }
-    else await T('settings.set', { key: 'ui.lang', value: getLang() });
-  } catch { /* older engine: the local choice still applies */ }
+  buildNav();
   refreshTop();
+  await firstRunLanguage();
+  initUpdate();
+  // After an update: the first launch of a new version opens the animated patch notes once (never in a loop).
+  const ver = String(S.info?.studioVersion || '');
+  // Preview harness: never cover the screenshots, unless ?pn is given (then it is the thing being checked).
+  const pnAllowed = !window.__TRAY_DEV__ || new URLSearchParams(location.search).has('pn');
+  if (pnAllowed && ver && patchNotesPending(localStorage, SEEN_KEY, ver)) {
+    markPatchNotesSeen(localStorage, SEEN_KEY, ver);
+    window.showPatchNotesAgain = () => showPatchNotes({ t, version: ver });
+    setTimeout(() => showPatchNotes({ t, version: ver }), 900);
+  } else window.showPatchNotesAgain = () => showPatchNotes({ t, version: ver });
   setTimeout(connect, 600); // let the logo animation land
 })();

@@ -59,5 +59,31 @@
     "border": 3,
     "iconStyle": "mono",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Halftone dots and thick outlines with a comic-book feel.",
+      "tags": [
+        "Comic",
+        "Pop",
+        "Light"
+      ]
+    },
+    "ja": {
+      "description": "ハーフトーンの点と太い輪郭のコミック感。",
+      "tags": [
+        "コミック",
+        "ポップ",
+        "ライト"
+      ]
+    },
+    "zh-CN": {
+      "description": "半调网点与粗描边，漫画书质感。",
+      "tags": [
+        "漫画",
+        "流行",
+        "浅色"
+      ]
+    }
   }
 }

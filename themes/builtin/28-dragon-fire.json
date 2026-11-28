@@ -58,5 +58,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Red scales and golden flames.",
+      "tags": [
+        "Fantasy",
+        "Bold"
+      ]
+    },
+    "ja": {
+      "description": "赤い鱗と黄金の炎。",
+      "tags": [
+        "ファンタジー",
+        "強烈"
+      ]
+    },
+    "zh-CN": {
+      "description": "红色鳞片与金色火焰。",
+      "tags": [
+        "奇幻",
+        "强烈"
+      ]
+    }
   }
 }

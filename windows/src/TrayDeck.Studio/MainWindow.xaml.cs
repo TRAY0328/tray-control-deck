@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using TrayDeck.Studio.Views;
-using TrayDeck.Core;
 
 namespace TrayDeck.Studio;
 
@@ -88,17 +87,17 @@ public partial class MainWindow : Window
             case "pairing.request": await AskApprove(body); break;
             case "profile.ack":
                 ProfileDoc.I.TabletAckRevision = body["revision"]?.GetValue<long>() ?? 0;
-                StatusText.Text = L10n.T("태블릿이 r{0} 적용을 확인했습니다", ProfileDoc.I.TabletAckRevision);
+                StatusText.Text = $"태블릿이 r{ProfileDoc.I.TabletAckRevision} 적용을 확인했습니다";
                 RefreshTop();
                 break;
             case "profile.nack":
-                StatusText.Text = L10n.T("태블릿 적용 실패 r{0}: {1} {2} — 태블릿은 이전 화면을 유지합니다", body["revision"], body["code"], body["reason"]);
+                StatusText.Text = $"태블릿 적용 실패 r{body["revision"]}: {body["code"]} {body["reason"]} — 태블릿은 이전 화면을 유지합니다";
                 break;
-            case "device.connected": StatusText.Text = L10n.T("태블릿 연결됨: {0} ({1})", body["name"], body["address"]); break;
-            case "device.disconnected": StatusText.Text = L10n.T("태블릿 연결 끊김: {0}", body["name"]); ProfileDoc.I.TabletAckRevision = 0; RefreshTop(); break;
+            case "device.connected": StatusText.Text = $"태블릿 연결됨: {body["name"]} ({body["address"]})"; break;
+            case "device.disconnected": StatusText.Text = $"태블릿 연결 끊김: {body["name"]}"; ProfileDoc.I.TabletAckRevision = 0; RefreshTop(); break;
             case "action.result": StatusText.Text = $"[{body["device"]}] {body["actionType"]} → {body["status"]} {body["code"]} {body["message"]}"; break;
             case "confirm.request":
-                var ok = MessageBox.Show(body["message"]?.ToString(), L10n.T("매크로 확인 요청"), MessageBoxButton.YesNo) == MessageBoxResult.Yes;
+                var ok = MessageBox.Show(body["message"]?.ToString(), "매크로 확인 요청", MessageBoxButton.YesNo) == MessageBoxResult.Yes;
                 await App.Engine.Try("confirm.answer", new JsonObject { ["confirmId"] = body["confirmId"]?.ToString(), ["accept"] = ok });
                 break;
         }
@@ -110,10 +109,10 @@ public partial class MainWindow : Window
         var id = req["claimId"]?.ToString();
         if (id is null || !_asked.Add(id)) return;
         Activate();
-        var r = MessageBox.Show(this, L10n.T("새 태블릿이 연결을 요청했습니다.\n\n이름: {0}\n모델: {1}\n주소: {2}\n\n방금 직접 QR을 스캔한 기기가 맞으면 '예'를 눌러 승인하세요.", req["deviceName"], req["model"], req["address"]),
-            L10n.T("기기 승인 — TRAY Control Deck"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        var r = MessageBox.Show(this, $"새 태블릿이 연결을 요청했습니다.\n\n이름: {req["deviceName"]}\n모델: {req["model"]}\n주소: {req["address"]}\n\n방금 직접 QR을 스캔한 기기가 맞으면 '예'를 눌러 승인하세요.",
+            "기기 승인 — TRAY Control Deck", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
         var res = await App.Engine.Try("pairing.decide", new JsonObject { ["claimId"] = id, ["approve"] = r == MessageBoxResult.Yes });
-        StatusText.Text = res?.GetValue<bool>() == true ? (r == MessageBoxResult.Yes ? L10n.T("기기를 승인했습니다 — 태블릿이 자동으로 연결됩니다") : L10n.T("연결을 거절했습니다")) : L10n.T("요청이 만료되었거나 이미 처리되었습니다");
+        StatusText.Text = res?.GetValue<bool>() == true ? (r == MessageBoxResult.Yes ? "기기를 승인했습니다 — 태블릿이 자동으로 연결됩니다" : "연결을 거절했습니다") : "요청이 만료되었거나 이미 처리되었습니다";
     }
 
     private void Undo_Click(object sender, RoutedEventArgs e) => ProfileDoc.I.Undo();
@@ -126,9 +125,9 @@ public partial class MainWindow : Window
         {
             var (ok, msg) = await ProfileDoc.I.Apply();
             StatusText.Text = msg;
-            if (!ok) MessageBox.Show(this, msg, L10n.T("적용 실패"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok) MessageBox.Show(this, msg, "적용 실패", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, L10n.T("적용 실패")); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "적용 실패"); }
         finally { ApplyBtn.IsEnabled = true; }
     }
 }

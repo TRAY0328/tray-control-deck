@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 16
+  },
+  "i18n": {
+    "en": {
+      "description": "Curtains of aurora flowing across the night sky.",
+      "tags": [
+        "Nature",
+        "Dreamy"
+      ]
+    },
+    "ja": {
+      "description": "夜空を流れるオーロラのカーテン。",
+      "tags": [
+        "自然",
+        "幻想的"
+      ]
+    },
+    "zh-CN": {
+      "description": "夜空中流动的极光帷幕。",
+      "tags": [
+        "自然",
+        "梦幻"
+      ]
+    }
   }
 }

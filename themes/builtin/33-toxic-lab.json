@@ -57,5 +57,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Bubbling vats in a fluorescent laboratory.",
+      "tags": [
+        "Sci-fi",
+        "Bold"
+      ]
+    },
+    "ja": {
+      "description": "蛍光の研究室で沸き立つ気泡。",
+      "tags": [
+        "SF",
+        "強烈"
+      ]
+    },
+    "zh-CN": {
+      "description": "荧光实验室中沸腾的气泡。",
+      "tags": [
+        "科幻",
+        "强烈"
+      ]
+    }
   }
 }

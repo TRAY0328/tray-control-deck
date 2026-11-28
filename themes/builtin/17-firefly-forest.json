@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A night forest drifting with fireflies.",
+      "tags": [
+        "Nature",
+        "Calm"
+      ]
+    },
+    "ja": {
+      "description": "ほたるが漂う夜の森。",
+      "tags": [
+        "自然",
+        "落ち着き"
+      ]
+    },
+    "zh-CN": {
+      "description": "萤火虫漂浮的夜晚森林。",
+      "tags": [
+        "自然",
+        "沉静"
+      ]
+    }
   }
 }

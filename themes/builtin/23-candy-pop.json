@@ -59,5 +59,31 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Pastel candy and soft bubbles.",
+      "tags": [
+        "Cute",
+        "Light",
+        "Pastel"
+      ]
+    },
+    "ja": {
+      "description": "パステルのキャンディと柔らかなバブル。",
+      "tags": [
+        "かわいい",
+        "ライト",
+        "パステル"
+      ]
+    },
+    "zh-CN": {
+      "description": "柔和糖果与软糯气泡。",
+      "tags": [
+        "可爱",
+        "浅色",
+        "柔和"
+      ]
+    }
   }
 }

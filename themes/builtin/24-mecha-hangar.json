@@ -54,5 +54,28 @@
     "border": 1.5,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A hangar of steel panels and warning stripes.",
+      "tags": [
+        "Mecha",
+        "Sci-fi"
+      ]
+    },
+    "ja": {
+      "description": "鋼鉄のパネルと警告ストライプの格納庫。",
+      "tags": [
+        "メカ",
+        "SF"
+      ]
+    },
+    "zh-CN": {
+      "description": "钢板与警示条纹的机库。",
+      "tags": [
+        "机甲",
+        "科幻"
+      ]
+    }
   }
 }

@@ -1,8 +1,6 @@
 package com.tray.controldeck.web
 
-import com.tray.controldeck.L10n
-import com.tray.controldeck.R
-
+import com.tray.controldeck.net.label
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -34,6 +32,7 @@ import java.io.InputStream
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import com.tray.controldeck.protocol.Ui
 
 /**
  * Hosts the HTML Player UI (assets/ui) inside a WebView. All content is local: /ui/... from APK assets and
@@ -140,15 +139,15 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
 
     private fun linkJson(): JsonObject {
         val st = client.state.value; val err = client.error.value
-        return jsonOf("state" to st.name, "ko" to st.text(), "canControl" to st.canControl, "paired" to (client.creds.load() != null), "host" to client.hostName.value,
+        return jsonOf("state" to st.name, "ko" to st.label(), "canControl" to st.canControl, "paired" to (client.creds.load() != null), "host" to client.hostName.value,
             "error" to err?.let { jsonOf("code" to it.code, "message" to it.message, "hint" to it.hint) })
     }
 
     private fun profileJson(p: Profile?): JsonElement = p?.let { DeckJson.encodeToJsonElement(Profile.serializer(), it) } ?: JsonNull
-    private fun catalogJson() = buildJsonObject { client.telemetry.catalog.value.forEach { (k, m) -> put(k, jsonOf("name" to m.name, "unit" to m.unit, "group" to m.group, "status" to m.status)) } }
+    private fun catalogJson() = buildJsonObject { client.telemetry.catalog.value.forEach { (k, m) -> put(k, jsonOf("name" to m.name, "unit" to m.unit, "group" to m.group, "status" to m.status, "kind" to m.kind)) } }
     private fun runsJson() = buildJsonObject { client.tileRuns.value.forEach { (k, r) -> put(k, jsonOf("state" to r.state.name, "message" to r.message, "code" to r.code, "progress" to r.progress)) } }
     private fun deviceJson() = jsonOf("battery" to DeviceStatus.battery.value, "charging" to DeviceStatus.charging.value, "thermal" to DeviceStatus.thermal.value)
-    private fun prefsJson() = with(app.prefs) { jsonOf("keepOn" to keepScreenOn, "loopPages" to (loopPages ?: JsonNull), "reduceMotion" to reduceMotion, "showRtt" to showRtt, "ambientSec" to ambientOverrideSec, "pinned" to pinned, "lastPage" to lastPage, "haptics" to haptics, "lang" to lang) }
+    private fun prefsJson() = with(app.prefs) { jsonOf("keepOn" to keepScreenOn, "loopPages" to (loopPages ?: JsonNull), "reduceMotion" to reduceMotion, "showRtt" to showRtt, "ambientSec" to ambientOverrideSec, "pinned" to pinned, "lastPage" to lastPage, "haptics" to haptics, "hapticStrength" to hapticStrength, "gfx" to gfx) }
     private fun valueJson(v: TelemetryStore.Value) = jsonOf("v" to v.v, "s" to v.status.takeIf { it != "OK" }, "ts" to v.ts, "t" to v.text)
 
     /** Start pushing state to the page. */
@@ -163,6 +162,7 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         jobs += scope.launch { client.appState.collect { emit("appState", it) } }
         jobs += scope.launch { client.mediaState.collect { emit("media", it) } }
         jobs += scope.launch { client.spectrum.collect { s -> emit("spectrum", s?.let { JsonArray(it.map { v -> JsonPrimitive(v) }) }) } }
+        jobs += scope.launch { client.pcUpdate.collect { s -> emit("pcUpdate", s) } }
         jobs += scope.launch { client.tileRuns.collect { emit("runs", runsJson()) } }
         jobs += scope.launch { client.controlReadback.collect { m -> emit("readback", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) } }
         jobs += scope.launch { client.telemetry.catalog.collect { emit("catalog", catalogJson()) } }
@@ -194,11 +194,10 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         return when (method) {
             "ready" -> jsonOf("link" to linkJson(), "profile" to profileJson(client.profile.value), "catalog" to catalogJson(), "appState" to client.appState.value,
                 "media" to client.mediaState.value, "device" to deviceJson(), "prefs" to prefsJson(), "formFactor" to BuildConfig.FORM_FACTOR,
-                "lang" to L10n.lang, "systemLang" to (if (java.util.Locale.getDefault().language == "ko") "ko" else "en"),
-                "langs" to JsonArray(listOf(JsonPrimitive(L10n.SYSTEM), JsonPrimitive("ko"), JsonPrimitive("en")))).toString()
+                "version" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE).toString()
             "scanQr" -> { val id = "p" + seq.incrementAndGet(); web.post { host.requestQrScan { resolve(id, it) } }; jsonOf("pending" to id).toString() }
             "pair" -> async {
-                val qr = QrPayload.parse(s(0) ?: "") ?: return@async jsonOf("ok" to false, "message" to L10n.str(R.string.err_not_a_qr))
+                val qr = QrPayload.parse(s(0) ?: "") ?: return@async jsonOf("ok" to false, "message" to Ui.t("TRAY Control Deck QR 코드가 아닙니다"))
                 val r = client.pair(qr) { emit("pairStatus", jsonOf("text" to it)) }
                 jsonOf("ok" to r.ok, "code" to r.code, "message" to r.message)
             }
@@ -212,7 +211,7 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
                 val values = (a.getOrNull(2) as? JsonObject)?.entries?.map { (k, v) -> k to (v.jsonPrimitive.doubleOrNull as Any?) }?.toTypedArray() ?: emptyArray()
                 jsonOf("ok" to client.control(s(0) ?: "", s(1) ?: "move", *values)).toString()
             }
-            "subscribe" -> { client.subscribe(a.getOrNull(0)?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: emptySet(), b(1)); "{}" }
+            "subscribe" -> { client.subscribe(a.getOrNull(0)?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: emptySet(), b(1), b(2)); "{}" }
             "pageSelected" -> { client.pageSelected(s(0) ?: "", b(1)); "{}" }
             "setPinned" -> { client.setPinned(b(0)); "{}" }
             "answerConfirm" -> { client.answerConfirm(s(0) ?: "", b(1)); "{}" }
@@ -223,18 +222,45 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
             "awaitOnline" -> async { jsonOf("online" to client.awaitOnline((d(0) ?: 120_000.0).toLong())) }
             "thumb" -> async { thumb(s(0) ?: "") }
             "diagnostics" -> async { Diagnostics.run(app) }
+            // ── in-app update (native because the WebView cannot reach the network) ──
+            "updateCheck" -> async {
+                val http = client.httpClient() ?: return@async jsonOf("ok" to false, "error" to "offline")
+                withContext(Dispatchers.IO) { com.tray.controldeck.net.UpdateChecker.check(http, s(0) ?: com.tray.controldeck.net.UpdateChecker.MANIFEST_URL) }
+            }
+            "updateDownload" -> async {
+                val http = client.httpClient() ?: return@async jsonOf("ok" to false, "error" to "offline")
+                val url = s(0) ?: return@async jsonOf("ok" to false, "error" to "url required")
+                val sha = s(1) ?: return@async jsonOf("ok" to false, "error" to "sha256 required")
+                val name = s(2) ?: "TRAY_Control_Deck.apk"
+                var last = -1
+                val r = withContext(Dispatchers.IO) {
+                    com.tray.controldeck.net.UpdateChecker.download(app, http, url, sha, name) { pct ->
+                        if (pct != last && pct % 2 == 0) { last = pct; emit("updateProgress", jsonOf("percent" to pct, "fileName" to name)) }
+                    }
+                }
+                r
+            }
+            "updateInstall" -> async { com.tray.controldeck.net.UpdateChecker.install(app, s(0) ?: "") }
+            "updateFromPc" -> async {
+                val name = s(0) ?: return@async jsonOf("ok" to false, "error" to "file name required")
+                val sha = s(1) ?: return@async jsonOf("ok" to false, "error" to "sha256 required")
+                try {
+                    val bytes = client.fetchPcUpdate(name, sha)
+                    val dir = java.io.File(app.getExternalFilesDir(null), "updates").apply { mkdirs() }
+                    val f = java.io.File(dir, "pc-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                    f.writeBytes(bytes)
+                    jsonOf("ok" to true, "path" to f.absolutePath, "bytes" to bytes.size, "sha256" to sha, "verified" to true)
+                } catch (e: Exception) { jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)) }
+            }
+            "openUrl" -> {
+                val u = s(0) ?: ""
+                if (u.startsWith("https://")) { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); "{}" } else "{}"
+            }
             "info" -> info().toString()
             "setPref" -> { setPref(s(0) ?: "", a.getOrNull(1)); "{}" }
             "haptic" -> {
-                if (app.prefs.haptics) web.post {
-                    web.performHapticFeedback(when (s(0)) {
-                        "long" -> HapticFeedbackConstants.LONG_PRESS
-                        "confirm" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
-                        "reject" -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-                        "tick" -> HapticFeedbackConstants.CLOCK_TICK
-                        else -> HapticFeedbackConstants.VIRTUAL_KEY
-                    })
-                }
+                val kind = s(0) ?: "tap"
+                web.post { Haptics.play(app, web, kind) }
                 "{}"
             }
             "setScreen" -> { val active = b(0); val br = d(1)?.toFloat() ?: -1f; web.post { host.setAmbientScreen(active, br) }; "{}" }
@@ -255,7 +281,8 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
                 "pinned" -> pinned = p?.booleanOrNull ?: false
                 "lastPage" -> lastPage = p?.contentOrNull
                 "haptics" -> haptics = p?.booleanOrNull ?: true
-                "lang" -> { lang = p?.contentOrNull ?: L10n.SYSTEM; L10n.setLanguage(lang) }
+                "hapticStrength" -> hapticStrength = p?.doubleOrNull?.toFloat() ?: 0.8f
+                "gfx" -> gfx = p?.contentOrNull?.takeIf { it in setOf("auto", "max", "balanced", "saver") } ?: "auto"
             }
         }
     }
@@ -278,10 +305,9 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         return jsonOf(
             "hostName" to h?.hostName, "addresses" to h?.let { (listOfNotNull(it.lastAddress) + it.addresses).distinct().joinToString() + " : ${it.port}" },
             "fingerprint" to h?.let { Crockford.fingerprintFromPin(it.spkiPin) }, "wol" to h?.wol?.let { "${it.mac} (${it.adapter ?: "-"}) → ${it.broadcast ?: "255.255.255.255"}" },
-            "app" to L10n.str(R.string.info_app_form, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                L10n.str(if (BuildConfig.FORM_FACTOR == "phone") R.string.form_phone else R.string.form_tablet)), "device" to "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            "display" to L10n.str(R.string.info_display, dm.widthPixels, dm.heightPixels, dm.densityDpi, hz?.let { "%.0f".format(it) } ?: "?"),
-            "cache" to L10n.str(R.string.info_cache, (client.assets.usedBytes() / 1048576).toInt(), (client.assets.freeBytes() / 1048576).toInt()),
+            "app" to BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · " + (if (BuildConfig.FORM_FACTOR == "phone") Ui.t("폰 전용") else Ui.t("태블릿")) + " · " + Ui.t("프로토콜 v1"), "device" to "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "display" to "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi}dpi · ${hz?.let { "%.0f".format(it) } ?: "?"}Hz " + Ui.t("(시스템 보고값)"),
+            "cache" to Ui.f("{p0} MiB 사용 · 여유 {p1} MiB", "p0" to client.assets.usedBytes() / 1048576, "p1" to client.assets.freeBytes() / 1048576),
         )
     }
 
@@ -315,33 +341,33 @@ object Diagnostics {
         val rows = mutableListOf<Pair<String, String>>()
         val ifaces = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
         val mine = ifaces.flatMap { i -> i.interfaceAddresses.filter { it.address is java.net.Inet4Address }.map { "${i.name} ${it.address.hostAddress}/${it.networkPrefixLength}" } }
-        rows += L10n.str(R.string.diag_tablet_network) to (if (mine.isEmpty()) L10n.str(R.string.diag_no_wifi) else "✓ " + mine.joinToString())
+        rows += Ui.t("1. 태블릿 네트워크") to (if (mine.isEmpty()) Ui.t("✕ Wi‑Fi 주소 없음 — Wi‑Fi에 연결해 주세요") else "✓ " + mine.joinToString())
         val h = client.creds.load()
-        if (h == null) rows += L10n.str(R.string.diag_pairing) to L10n.str(R.string.diag_not_paired)
+        if (h == null) rows += Ui.t("2. 페어링") to Ui.t("✕ 페어링된 PC 없음")
         else {
             val cands = (listOfNotNull(h.lastAddress) + h.addresses).distinct()
-            rows += L10n.str(R.string.diag_addresses) to (cands.joinToString() + " : ${h.port}")
+            rows += Ui.t("2. PC 주소 후보") to (cands.joinToString() + " : ${h.port}")
             val prefixes = ifaces.flatMap { i -> i.interfaceAddresses.filter { it.address is java.net.Inet4Address }.map { it.address.hostAddress!!.substringBeforeLast('.') } }
-            rows += L10n.str(R.string.diag_same_lan) to (if (cands.any { c -> prefixes.any { c.startsWith(it) } }) L10n.str(R.string.diag_same_subnet) else L10n.str(R.string.diag_other_subnet))
+            rows += Ui.t("3. 같은 LAN") to (if (cands.any { c -> prefixes.any { c.startsWith(it) } }) Ui.t("✓ 같은 서브넷(/24 기준)") else Ui.t("△ 서브넷이 다릅니다 — 게스트 Wi‑Fi/다른 공유기일 수 있음"))
             var ok: String? = null
             for (c in cands) {
                 val t0 = System.nanoTime()
-                try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(c, h.port), 2500) }; ok = c; rows += L10n.str(R.string.diag_tcp, c, h.port) to L10n.str(R.string.diag_tcp_open, "%.0f".format((System.nanoTime() - t0) / 1e6)); break }
-                catch (e: Exception) { rows += L10n.str(R.string.diag_tcp, c, h.port) to L10n.str(R.string.diag_tcp_closed, e.javaClass.simpleName) }
+                try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(c, h.port), 2500) }; ok = c; rows += "4. TCP $c:${h.port}" to Ui.t("✓ 열림 (%.0f ms)").format((System.nanoTime() - t0) / 1e6); break }
+                catch (e: Exception) { rows += "4. TCP $c:${h.port}" to Ui.f("✕ {p0} — PC 엔진 실행, Windows 방화벽(개인 네트워크 허용), AP 격리 확인", "p0" to e.javaClass.simpleName) }
             }
             if (ok == null) {
                 val found = try { com.tray.controldeck.NsdDiscovery(app).discover(h.hostId, 4000) } catch (_: Exception) { emptyList() }
-                rows += L10n.str(R.string.diag_mdns) to (if (found.isEmpty()) L10n.str(R.string.diag_mdns_missing) else L10n.str(R.string.diag_mdns_found, found.joinToString()))
+                rows += Ui.t("5. mDNS 검색") to (if (found.isEmpty()) Ui.t("✕ 찾지 못함 (멀티캐스트 차단/AP 격리 가능)") else Ui.f("✓ 발견: {p0} — 자동으로 새 주소를 사용합니다", "p0" to found.joinToString()))
             } else try {
                 val tm = com.tray.controldeck.net.PinnedTrustManager(h.spkiPin)
                 com.tray.controldeck.net.PinnedTrustManager.client(tm).newCall(okhttp3.Request.Builder().url("https://$ok:${h.port}/v1/capabilities").build()).execute().use { r ->
-                    rows += L10n.str(R.string.diag_tls) to (if (r.isSuccessful) L10n.str(R.string.diag_tls_ok) else L10n.str(R.string.diag_tls_bad_http, r.code))
+                    rows += Ui.t("5. TLS 키 확인") to (if (r.isSuccessful) Ui.t("✓ 저장된 PC 보안 키와 일치") else "✕ HTTP ${r.code}")
                 }
-            } catch (e: Exception) { rows += L10n.str(R.string.diag_tls) to (if (e.cause is com.tray.controldeck.net.HostKeyMismatchException || e.message?.contains("HOST_KEY") == true) L10n.str(R.string.diag_tls_mismatch) else "✕ ${e.javaClass.simpleName}") }
+            } catch (e: Exception) { rows += Ui.t("5. TLS 키 확인") to (if (e.cause is com.tray.controldeck.net.HostKeyMismatchException || e.message?.contains("HOST_KEY") == true) Ui.t("✕ PC 보안 키가 다릅니다 — 재페어링 필요 (경고를 무시하지 마세요)") else "✕ ${e.javaClass.simpleName}") }
         }
         val st = client.state.value; val err = client.error.value
-        rows += L10n.str(R.string.diag_auth) to (st.text() + (err?.let { " — ${it.code}: ${it.message}" } ?: ""))
-        rows += L10n.str(R.string.diag_rtt) to (client.rtt.median()?.let { L10n.str(R.string.diag_rtt_value, "%.0f".format(it), "%.0f".format(client.rtt.p95()), client.rtt.count()) } ?: L10n.str(R.string.diag_rtt_none))
+        rows += Ui.t("6. 인증/세션") to (st.label() + (err?.let { " — ${it.code}: ${it.message}" } ?: ""))
+        rows += "RTT" to (client.rtt.median()?.let { Ui.t("median %.0f ms · p95 %.0f ms (%d 샘플, 응용 계층 ping)").format(it, client.rtt.p95(), client.rtt.count()) } ?: Ui.t("측정 없음"))
         jsonOf("rows" to JsonArray(rows.map { (a, b) -> JsonArray(listOf(JsonPrimitive(a), JsonPrimitive(b))) }), "logs" to JsonArray(app.logLines.toList().takeLast(40).map { JsonPrimitive(it) }))
     }
 }

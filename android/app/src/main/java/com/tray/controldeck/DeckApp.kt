@@ -51,7 +51,6 @@ class DeckApp : Application() {
         super.onCreate()
         instance = this
         prefs = LocalPrefs(this)
-        L10n.init(this, prefs.lang)
         val box = KeystoreSecretBox()
         client = DeckClient(
             CredentialStore(File(filesDir, "host/host.json"), box),
@@ -97,8 +96,9 @@ class LocalPrefs(ctx: Context) {
     var pinned: Boolean get() = sp.getBoolean("pinned", false); set(v) = sp.edit().putBoolean("pinned", v).apply()
     var lastPage: String? get() = sp.getString("lastPage", null); set(v) = sp.edit().putString("lastPage", v).apply()
     var haptics: Boolean get() = sp.getBoolean("haptics", true); set(v) = sp.edit().putBoolean("haptics", v).apply()
-    /** "system" (follow Android), "ko" or "en" — the WebView UI and the native strings share it. */
-    var lang: String get() = sp.getString("lang", L10n.SYSTEM) ?: L10n.SYSTEM; set(v) = sp.edit().putString("lang", v).apply()
+    var hapticStrength: Float get() = sp.getFloat("hapticStrength", 0.8f); set(v) = sp.edit().putFloat("hapticStrength", v.coerceIn(0f, 1f)).apply()
+    /** Graphics quality: auto | max | balanced | saver (performance guard in themefx). */
+    var gfx: String get() = sp.getString("gfx", "auto") ?: "auto"; set(v) = sp.edit().putString("gfx", v).apply()
 }
 
 /** AES-256-GCM key in AndroidKeyStore (non-exportable). Seals the device token. */

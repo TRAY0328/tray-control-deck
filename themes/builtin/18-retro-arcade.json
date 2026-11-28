@@ -54,5 +54,28 @@
     "border": 2,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "An 8-bit arcade where pixels shatter on touch.",
+      "tags": [
+        "Retro",
+        "Gaming"
+      ]
+    },
+    "ja": {
+      "description": "8ビットのゲームセンター、ピクセルが砕けるタッチ。",
+      "tags": [
+        "レトロ",
+        "ゲーミング"
+      ]
+    },
+    "zh-CN": {
+      "description": "8 位街机，点击时像素碎裂。",
+      "tags": [
+        "复古",
+        "游戏"
+      ]
+    }
   }
 }

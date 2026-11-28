@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 12
+  },
+  "i18n": {
+    "en": {
+      "description": "A quiet night of sparkling stars and shooting stars.",
+      "tags": [
+        "Space",
+        "Calm"
+      ]
+    },
+    "ja": {
+      "description": "きらめく星と流れ星の静かな夜。",
+      "tags": [
+        "宇宙",
+        "落ち着き"
+      ]
+    },
+    "zh-CN": {
+      "description": "闪烁星辰与流星的静谧夜晚。",
+      "tags": [
+        "宇宙",
+        "沉静"
+      ]
+    }
   }
 }

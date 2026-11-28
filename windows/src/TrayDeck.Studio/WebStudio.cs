@@ -15,7 +15,6 @@ using Microsoft.Win32;
 using QRCoder;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Protocol;
-using TrayDeck.Core;
 
 namespace TrayDeck.Studio;
 
@@ -92,6 +91,10 @@ public sealed class WebStudioWindow : Window
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.WebMessageReceived += async (_, e) => await OnMessage(e.WebMessageAsJson);
+        // Default UI language: the installer writes it (Settings › Language still overrides it).
+        var defaultLang = "";
+        try { using var key = Registry.CurrentUser.OpenSubKey(@"Software\TRAY\ControlDeck"); defaultLang = key?.GetValue("DefaultLang") as string ?? ""; } catch { }
+        await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__TRAY_DEFAULT_LANG__=" + JsonSerializer.Serialize(defaultLang) + ";");
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) core.Reload(); };
         core.Navigate($"https://{UiHost}/index.html");
     }
@@ -161,15 +164,15 @@ public sealed class WebStudioWindow : Window
             {
                 if (a["folder"]?.GetValue<bool>() == true)
                 {
-                    var fd = new OpenFolderDialog { Title = a["title"]?.ToString() ?? L10n.T("폴더 선택") };
+                    var fd = new OpenFolderDialog { Title = a["title"]?.ToString() ?? "폴더 선택" };
                     return fd.ShowDialog(this) == true ? new JsonArray(fd.FolderName) : new JsonArray();
                 }
-                var d = new OpenFileDialog { Multiselect = a["multi"]?.GetValue<bool>() == true, Filter = a["filter"]?.ToString() ?? L10n.T("모든 파일|*.*"), Title = a["title"]?.ToString() ?? L10n.T("파일 선택"), FileName = a["fileName"]?.ToString() ?? "" };
+                var d = new OpenFileDialog { Multiselect = a["multi"]?.GetValue<bool>() == true, Filter = a["filter"]?.ToString() ?? "모든 파일|*.*", Title = a["title"]?.ToString() ?? "파일 선택", FileName = a["fileName"]?.ToString() ?? "" };
                 return d.ShowDialog(this) == true ? new JsonArray(d.FileNames.Select(f => (JsonNode)f).ToArray()) : new JsonArray();
             }
             case "dialog.save":
             {
-                var d = new SaveFileDialog { FileName = Safe(a["fileName"]?.ToString() ?? "export"), Filter = a["filter"]?.ToString() ?? L10n.T("모든 파일|*.*") };
+                var d = new SaveFileDialog { FileName = Safe(a["fileName"]?.ToString() ?? "export"), Filter = a["filter"]?.ToString() ?? "모든 파일|*.*" };
                 return d.ShowDialog(this) == true ? d.FileName : null;
             }
             case "diag.export": return await ExportDiagnostics(a["path"]!.ToString(), a["mask"]?.GetValue<bool>() != false);
@@ -183,7 +186,7 @@ public sealed class WebStudioWindow : Window
             }
             case "flush.done": _flushDone = true; return null;
             case "window.flash": Activate(); return null;
-            default: throw new InvalidOperationException(L10n.T("알 수 없는 요청: {0}", op));
+            default: throw new InvalidOperationException("알 수 없는 요청: " + op);
         }
     }
 

@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A stormy night split by lightning.",
+      "tags": [
+        "Weather",
+        "Bold"
+      ]
+    },
+    "ja": {
+      "description": "稲妻が走る嵐の夜。",
+      "tags": [
+        "天気",
+        "強烈"
+      ]
+    },
+    "zh-CN": {
+      "description": "闪电划破的风暴之夜。",
+      "tags": [
+        "天气",
+        "强烈"
+      ]
+    }
   }
 }

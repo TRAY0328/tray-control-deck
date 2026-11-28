@@ -504,7 +504,7 @@ public sealed class EditorView : UserControl
         var info = ActionCatalog.Get(a.Type);
         var card = new StackPanel { Margin = new Thickness(0, 4, 0, 8) };
         card.Children.Add(Field("동작 이름", Box(a.Name, v => EditAction(id, "동작 이름", x => x.Name = v))));
-        card.Children.Add(Field("종류", Combo(ActionCatalog.All.Select(c => (c.Type, $"[{(TrayDeck.Core.L10n.IsEnglish ? c.CategoryEn : c.Category)}] {(TrayDeck.Core.L10n.IsEnglish ? c.NameEn : c.NameKo)} — {c.Type}")), a.Type, v => EditAction(id, "동작 종류", x =>
+        card.Children.Add(Field("종류", Combo(ActionCatalog.All.Select(c => (c.Type, $"[{c.Category}] {c.NameKo} — {c.Type}")), a.Type, v => EditAction(id, "동작 종류", x =>
         {
             x.Type = v; var ci = ActionCatalog.Get(v)!; x.RiskClass = ci.Risk; x.Confirm = ci.Risk == RiskClass.High; x.Args = new JsonObject();
         }))));

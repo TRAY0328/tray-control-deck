@@ -55,5 +55,31 @@
     "border": 1.0,
     "iconStyle": "glow",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Falling green glyphs on a CRT screen.",
+      "tags": [
+        "Hacker",
+        "Cyber",
+        "Retro"
+      ]
+    },
+    "ja": {
+      "description": "降り注ぐ緑の文字と CRT 画面。",
+      "tags": [
+        "ハッカー",
+        "サイバー",
+        "レトロ"
+      ]
+    },
+    "zh-CN": {
+      "description": "绿色字符倾泻而下的 CRT 屏幕。",
+      "tags": [
+        "黑客",
+        "赛博",
+        "复古"
+      ]
+    }
   }
 }

@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 12
+  },
+  "i18n": {
+    "en": {
+      "description": "A universe rushing past at warp speed.",
+      "tags": [
+        "Space",
+        "Sci-fi"
+      ]
+    },
+    "ja": {
+      "description": "光速ワープで駆け抜ける宇宙。",
+      "tags": [
+        "宇宙",
+        "SF"
+      ]
+    },
+    "zh-CN": {
+      "description": "以曲速飞驰的宇宙。",
+      "tags": [
+        "宇宙",
+        "科幻"
+      ]
+    }
   }
 }

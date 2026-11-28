@@ -1,40 +1,17 @@
-# ---- build output ----
 bin/
 obj/
-out/
-windows/out/
-dist/
+*.user
+.vs/
 android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
 android/.kotlin/
-TestResults/
-
-# ---- signing keys: never commit ----
 *.keystore
 *.jks
 keystore.properties
 signing/
-
-# ---- local env / secrets ----
-.env
-.env.*
-!.env.example
-.cf_token
-*.pfx
-*.pem
-
-# ---- editor / OS noise ----
-.vs/
-.idea/
-*.user
-*.suo
-*.log
-.DS_Store
-Thumbs.db
-
-# ---- python helpers for the i18n checks ----
-scripts/__pycache__/
-__pycache__/
-*.pyc
+TestResults/
+dist/*.tmp
+windows/out/
+dist/packs/

@@ -1,53 +1,73 @@
-> v1.2.0 요약(영어): [RELEASE_NOTES.md](../RELEASE_NOTES.md) — 테마 엔진, 온라인 테마 허브, `.traytheme`, 한국어/영어 UI.
+# TRAY Control Deck v1.5.0 릴리스 노트
 
-# TRAY Control Deck — 릴리스 노트
+같은 와이파이에서 내 PC를 무선 스트림덱·실시간 모니터로 쓰는 앱입니다. v1.5.0에서는 앱 안에서 끝나는 업데이트(태블릿 전달 포함),
+방송 도구·범용 프로토콜 연동, 소리 반응형 테마, 실제 햅틱, Linux·macOS 호스트와 아이폰/아이패드용 설치형 웹 덱을 추가했습니다.
 
-## v1.2.0 (2026-11-28) — 테마 엔진 v2 · 오리지널 테마 36종
+## 앱 안에서 끝나는 업데이트 (Windows, Android)
 
-- **폰 전용 APK 추가** (`TRAY_Control_Deck_Phone.apk`):
-  - 패키지 `com.tray.controldeck.phone`, 앱 이름 "TRAY Deck Phone"이라 태블릿 앱과 **별도 앱으로 함께 설치**됩니다. 페어링도 따로 합니다.
-  - 세로 고정입니다. 타일을 읽는 순서대로 3열(가로로 돌리면 5열)로 다시 배치하고, 넓은 타일은 한 줄을 다 씁니다. 페이지는 위아래로 스크롤됩니다.
-  - 태블릿 APK(`TRAY_Control_Deck.apk`)는 그대로 `com.tray.controldeck`입니다. 기존 설치 위에 업데이트됩니다.
-- **테마 36종**: 모두 오리지널 디자인이며 `themes/builtin/*.json` 파일 하나가 테마 하나입니다.
-  - 예: WEB RUNNER, NEON CITY, DIGITAL RAIN, DEEP SPACE, NORTHERN AURORA, SAKURA, MOLTEN CORE, STORM BREAKER, HOLOGRAM, GOLD LUXE, DRAGON FIRE 등
-- **애니메이션 엔진 themefx**(태블릿·Studio 공용):
-  - 배경 효과 24종 (캔버스, 화면에 보이는 페이지만 실행, FPS·해상도 상한, 저전력·과열 시 감속)
-  - 터치 효과 8종, 타일 재질 9종, 모양 5종, 대기 모션 6종, 오버레이 6종, 페이지 전환 8종
-  - 타일 순차 등장, 배경의 터치 반응, 대기 화면에도 테마 효과 적용
-- **.traytheme 테마팩**: 테마 여러 개와 이미지·영상을 묶은 ZIP. 가져오기·내보내기를 지원하고, 경로 순회·해시·크기·형식을 검증합니다 (엔진 IPC `theme.importPack` / `theme.exportPack`).
-- **누구나 고칠 수 있게**:
-  - JSON Schema와 Theme Lab(브라우저 미리보기)을 제공합니다.
-  - 모르는 필드는 보존하고, 모르는 효과 이름은 경고 후 기본값으로 표시합니다.
-  - 가이드: `themes/README.md`
-- 새 기본 프로필의 페이지 테마를 MIDNIGHT GLASS / FUTURISTIC / NEON CITY / DIGITAL RAIN / GAMER PRO / STORM BREAKER로 바꿨습니다. 기존 프로필은 그대로입니다.
-- 버전 차이 대비: 적용할 때 사용 중인 내장 테마의 최신 정의를 리비전에 함께 저장합니다. 그래서 구버전 태블릿도 새 테마를 표시할 수 있습니다.
-- 다음 단계에서 할 일:
-  - Studio 전용 테마 편집기(모든 항목 편집·실시간 효과 미리보기·테마팩 버튼)
-  - 고화질 영상 테마팩
-  - 현재는 Studio '테마' 화면에서 36종을 고르고 적용할 수 있습니다.
+- 공개 버전 정보(`GET https://tray-control-deck.pages.dev/api/version`)를 읽어 새 버전이 있으면 배너로 알립니다.
+  **감지는 자동이지만, 내려받기는 사용자가 버튼을 누른 뒤에만 시작합니다.**
+- 내려받는 동안 SHA-256을 계산해 공개 값과 비교합니다. 다르면 파일을 지우고, 설치 프로그램에는 검증된 파일만 전달합니다.
+- PC가 업데이트를 받을 때 같은 판의 **Android APK(태블릿·폰)도 함께 받아** 둡니다. 연결된 기기의 버전이 낮으면 PC가
+  LAN으로 그 파일을 내려주고(`/v1/update/<파일>`, 토큰 필요), 기기는 같은 해시 검증 후 설치합니다 — 태블릿에 별도 인터넷이 필요 없습니다.
+- 태블릿·폰도 스스로 인터넷이 닿으면 같은 방식(승인 → 내려받기 → 검증 → 설치)으로 업데이트합니다.
 
-## v1.1.0 (2026-11-28) — HTML 디자인 전면 개편
+## 업데이트 직후의 패치노트
 
-### Android 앱 (TRAY_Control_Deck.apk, versionCode 2)
-- 화면 전체를 **로컬 HTML/CSS/JS(WebView)** 로 다시 만들었습니다: 오로라 배경, 시작 애니메이션, 유리(glass) 카드, 그라디언트 버튼, 리플·눌림·성공/실패 피드백, 페이지 스와이프(러버밴드·테마별 전환), 타일 등장 애니메이션, 센서 카운트업·게이지·스파크라인, 미디어 비닐 회전·이퀄라이저, 대기 화면(번인 이동·야간 밝기).
-- 페어링 화면 재디자인 (QR 스캔 / 수동 연결 / 진행 단계 표시), 세로 폰 화면에서 격자 자동 재배치.
-- 엔진 통신(TLS 핀닝, 페어링, Keystore 암호화, 자동 재연결, WOL)은 기존 네이티브 코드를 그대로 사용합니다. WebView는 네트워크에 접근할 수 없습니다(CSP `connect-src 'none'` + 요청 가로채기).
-- 영상은 WebView `<video>`로 재생 (Range 응답 지원). Media3·Coil·Material3 의존성 제거 → APK 약 6.0 MB → 3.3 MB.
-- 같은 서명 키 + 더 높은 versionCode이므로 **v1.0.0 위에 그대로 업데이트 설치**됩니다 (페어링 정보 유지).
+새 버전을 처음 실행하면 애니메이션이 가득한 패치노트 오버레이(순차 등장 카드·글로우·파티클, 동작 줄이기 설정에서는 정적)를
+Studio와 조작대 양쪽에 4개 언어로 보여 줍니다. Studio 설정 › 정보와 조작대 설정에서 언제든 다시 볼 수 있습니다.
 
-### Windows (TRAY_Control_Deck_Setup.exe)
-- **Studio를 HTML(WebView2)로 전면 재디자인**: 애니메이션 내비게이션(슬라이딩 필), 시작/재연결 화면, 다크·라이트 테마 전환, 홈 대시보드(실시간 CPU/메모리/GPU 스파크라인·태블릿 세션·이벤트 타임라인), 실물 태블릿 프레임 위의 조작대 편집기(끌어서 이동·크기 조절·영역 선택·방향키 이동·충돌 미리보기 색상·빈 칸 클릭 추가·페이지 카드 미니맵·끌어서 페이지 순서 변경·아이콘 그리드), QR 카운트다운 링, 테마 실시간 미리보기, 대기 화면 미리보기, 센서 기록 차트 애니메이션, 모달/토스트/승인 창.
-- 기능은 기존 13개 화면을 그대로 옮겼으며, 모든 동작은 기존 엔진 IPC를 그대로 호출합니다. WebView2 런타임이 없으면 **클래식 WPF 화면으로 자동 실행**(`--classic`으로 강제 가능).
-- 설치 프로그램: 새 사이드/헤더 아트워크, 어두운 환영·완료 페이지, 완료 안내 문구, 제거 시 Studio 화면 캐시 정리.
-- 엔진/프로토콜 변경 없음 (프로토콜 v1 유지, 앱 버전 표기만 1.1.0).
+## 실시간 연동
 
-### 검증 범위 (자세한 내용: `evidence/TEST_REPORT.md`)
-- 자동: .NET xUnit, Android JVM 단위 테스트, Android lint, Android↔.NET 상호운용, NSIS 빌드.
-- 화면: 두 HTML UI를 Chromium에서 미리보기 모의 데이터로 렌더링 — JS 오류 0건 (`evidence/ui-preview`, `evidence/studio-preview`).
-- 실기기: 사용자 기기에서 v1.0.0 APK 설치·실행(페어링 화면 표시)을 스크린샷으로 확인. v1.1.0 화면의 실기기 동작과 Windows 실행은 아직 미검증입니다.
+- **OBS(obs-websocket v5)**: 장면·방송·녹화·마이크 상태를 OBS에서 읽어 타일에 연결하고, 장면 전환(이름 또는 다음/이전),
+  방송·녹화 토글, 지정한 마이크 입력 음소거를 실행합니다.
+- **Discord**: 데스크톱 클라이언트의 로컬 RPC 파이프로 음소거·헤드셋 상태를 읽고 바꿉니다. Discord 애플리케이션 ID가 필요하며,
+  없으면 기존 전역 단축키 방식이 그대로 동작합니다. 데이터는 PC 밖으로 나가지 않습니다.
+- **Windows 미디어(SMTC)**: 재생 상태·곡명·아티스트·앨범·위치·길이가 센서(`media.playing`, `media.title` …)로 노출되어
+  타일에 현재 곡을 표시할 수 있습니다.
 
-## v1.0.0 (2026-11-27)
-- 최초 릴리스: Windows 엔진(트레이)·Studio(WPF)·NSIS 설치, Android 플레이어(Compose), QR 페어링, 자동 재연결, 실제 센서·미디어·매크로·자동화·대기 화면·WOL·백업.
+## 범용 프로토콜 액션 (Bitfocus Companion / Macro Deck 급)
 
-## 라이선스
-MIT License — Copyright (c) 2026 TRAY. [LICENSE](../LICENSE) · 제3자 고지 [LICENSES/THIRD_PARTY_NOTICES.md](../LICENSES/THIRD_PARTY_NOTICES.md).
+| 액션 | 하는 일 |
+|---|---|
+| `net.http` | 헤더·텍스트/JSON 본문을 붙인 GET/POST/PUT/PATCH/DELETE, 기대 상태 코드, 응답 64 KiB 상한 |
+| `net.ws` | 연결 → 메시지 전송 → (선택) 응답 1개 → 종료 |
+| `net.osc` | UDP 기반 OSC 1.0 메시지(int32/float32/문자열) — 조명·음향 콘솔 제어 |
+| `net.udp` | 원시 UDP 패킷(텍스트 또는 hex) |
+| `smarthome.ha` | Home Assistant 서비스 호출(조명·스위치·장면). 긴 수명 토큰은 엔진 설정에만 저장 |
+
+## 소리 반응형 테마와 햅틱
+
+- WASAPI 루프백의 음량·피크를 재고 비트를 감지해 구독 중인 조작대로 `fx.audio` 프레임을 보냅니다(주기 16~500 ms 조절, 끄기 가능).
+  테마는 `fx.audio`(켜기·강도·방식 level/beat/pulse)를 선언하고, 런타임이 음량을 글로우·맥동·비트 링으로 바꿉니다.
+  테마 스튜디오에서 실제 소리로 미리 보거나, 동의가 없을 때는 데모 펄스로 확인합니다.
+- 햅틱은 탭·틱·길게 누르기·확인·거절·매크로 완료에 서로 다른 `VibrationEffect` 패턴을 쓰고, 세기 슬라이더와 켜고 끄기를 제공합니다.
+  진폭 제어가 없는 기기는 `HapticFeedbackConstants`로 대체합니다.
+
+## 언어
+
+한국어·English·日本語·简体中文. 웹 UI(Studio, 조작대, 패치노트, 업데이트 창)는 전부 번역되어 있고, 엔진의 트레이 메뉴·검증 오류·
+날씨 설명·테마팩 오류와 Android 네이티브 상태/진단 문구도 같은 카탈로그를 씁니다(아래 범위 주석 참고).
+일본어의 '연결됨'은 이제 `接続済み`로, '연결 중'(`接続中`)과 구분됩니다.
+
+## Linux · macOS · 아이폰/아이패드
+
+- **Linux·macOS 호스트**: 같은 엔진 코어를 `linux-x64`·`osx-arm64` 자체 포함 콘솔 호스트로 배포합니다. 브라우저 Studio
+  (`https://<LAN IP>:43728/studio/`)와 설치형 웹 덱(`/deck/`)을 제공합니다. OS 기능은 실제로 설치된 도구(xdg-open/open,
+  systemctl/pmset, playerctl, wpctl/pactl, brightnessctl)가 있을 때만 동작하고, 나머지는 CAPABILITY_UNSUPPORTED로 보고합니다.
+- **아이폰/아이패드(PWA)**: Safari에서 `/deck`을 열고 인증서를 한 번 허용한 뒤 "홈 화면에 추가"하면 전체 화면 앱처럼
+  같은 프로토콜(짧은 코드 페어링, 프로필 동기화, 액션, 텔레메트리)로 동작합니다. 브라우저는 TLS 키 고정을 지원하지 않아
+  HTTPS와 기기 토큰으로 보호되며, 이 차이는 페어링 화면에 표시됩니다. **`.ipa`는 만들지 않습니다** — Apple 개발자 서명 인증서가 필요합니다.
+
+## 검증 상태 (꼭 읽어 주세요)
+
+- `scripts/i18n-build.py`·`scripts/i18n-check.py`: 6/6 PASS(1,864키 × 4개 언어, 웹 UI 한글 잔존 0, 생성 모듈 최신).
+- 단위 테스트: 업데이트 대상 선택·버전 비교·해시 검증을 포함한 .NET 테스트와 Android JVM 테스트를 CI에서 실행합니다.
+- 산출물은 GitHub Actions(`windows-latest`, `ubuntu-latest`, `macos-latest`)가 빌드하며, 실행 로그와 `SHA256SUMS.txt`가 결과의 기록입니다.
+- Windows 설치 파일은 **코드 서명이 없습니다**(SmartScreen 경고 가능). APK는 `ANDROID_KEYSTORE_BASE64`·`KEYSTORE_PROPERTIES`
+  시크릿이 있으면 배포용 키로 서명하고, 없으면 **디버그 키로 테스트 서명**되며 작업 요약에 그 사실이 표시됩니다.
+  테스트 서명 APK는 배포용 키로 설치된 앱을 대체할 수 없습니다.
+- Linux·macOS 호스트와 웹 덱은 CI에서 컴파일·패키징까지 확인했지만 이 환경의 실기기에서 실행해 보지는 못했습니다.
+  Windows 전용 기능(SendInput, DDC/CI, NVML, PresentMon, WASAPI 분석)은 설계상 Windows 전용입니다.
+- 아직 카탈로그로 옮기지 않은 엔진 문구와 클래식 WPF 대체 화면은 한국어로 표시됩니다. 정확한 수치는
+  `scripts/i18n-source-coverage.py`가 해당 커밋 기준으로 출력합니다.

@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Cyberpunk of broken screens and noise.",
+      "tags": [
+        "Cyber",
+        "Bold"
+      ]
+    },
+    "ja": {
+      "description": "画面の崩れとノイズのサイバーパンク。",
+      "tags": [
+        "サイバー",
+        "強烈"
+      ]
+    },
+    "zh-CN": {
+      "description": "碎裂画面与噪点的赛博朋克。",
+      "tags": [
+        "赛博",
+        "强烈"
+      ]
+    }
   }
 }

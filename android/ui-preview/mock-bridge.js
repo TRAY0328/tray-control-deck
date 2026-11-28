@@ -3,6 +3,26 @@
   const params = new URLSearchParams(location.search);
   const scenario = params.get('s') || 'deck';
   const profile = window.__PROFILE__;
+  // Sample data follows the preview language so the render check measures UI strings, not fixtures.
+  const PL = window.__PREVIEW_LANG__ || 'ko';
+  const tr = (ko, en) => PL === 'ko' ? ko : en;
+  const LBL = {"브라우저": "Browser", "파일 탐색기": "File Explorer", "작업 관리자": "Task Manager", "Windows 설정": "Windows Settings", "터미널": "Terminal", "음소거": "Mute", "볼륨 +": "Volume +", "볼륨 -": "Volume −", "마이크": "Microphone", "재생/정지": "Play/pause", "다음": "Next", "이전": "Previous", "설정": "Settings", "볼륨": "Volume", "복사": "Copy", "붙여넣기": "Paste", "+10초": "+10s", "-10초": "−10s", "CPU": "CPU", "CPU 사용률": "CPU usage", "CPU 온도": "CPU temperature", "FPS": "FPS", "GPU": "GPU", "GPU 부하": "GPU load", "GPU 온도": "GPU temperature", "GPU 전력": "GPU power", "OBS 녹화": "OBS record", "OBS 장면": "OBS scene", "OBS 장면 (설정 필요)": "OBS scene (needs setup)", "PC 오디오": "PC audio", "PC 잠금": "Lock PC", "PC 켜기": "Turn PC on", "PC 켜기 (WOL)": "Turn PC on (WOL)", "RAM": "RAM", "RAM 사용량": "RAM usage", "Top 프로세스": "Top processes", "VRAM": "VRAM", "네트워크": "Network", "대기 화면": "Ambient screen", "디스크 IO": "Disk I/O", "모니터 끄기": "Monitors off", "미디어": "Media", "밝기 +": "Brightness +", "밝기 -": "Brightness −", "방향키": "Arrow keys", "빌드": "Build", "빌드 (설정 필요)": "Build (needs setup)", "시계": "Clock", "시스템": "System", "업타임": "Uptime", "재부팅": "Restart", "재생 위치": "Seek", "절전": "Sleep", "종료": "Shut down", "종료 취소": "Cancel shutdown", "터치패드": "Touchpad", "테스트": "Test", "테스트 (설정 필요)": "Test (needs setup)", "프레임타임": "Frametime", "프로젝트 폴더": "Project folder", "프로젝트 폴더 (설정 필요)": "Project folder (needs setup)", "현재 재생": "Now playing", "홈": "Home", "화면 캡처": "Screenshot"};
+  const loc = v => (typeof v === 'string' ? (LBL[v] || v) : v);
+  // preview-only sample weather (the real app shows Open-Meteo data relayed by the PC, or "날씨 꺼짐")
+  const WX = { 'weather.temp': { v: 4.2, s: 'OK', t: tr('서울', 'Seoul') }, 'weather.code': { v: 61, s: 'OK', t: tr('약한 비', 'Light rain') }, 'weather.isDay': { v: 1, s: 'OK' }, 'weather.max': { v: 7, s: 'OK' },
+    'weather.min': { v: -1, s: 'OK' }, 'weather.feels': { v: 1, s: 'OK' }, 'weather.humidity': { v: 78, s: 'OK' }, 'weather.wind': { v: 11, s: 'OK' } };
+  if (PL !== 'ko' && profile) {
+    for (const a of profile.actions || []) a.name = loc(a.name);
+    for (const pg of profile.pages || []) for (const tl of pg.tiles || []) tl.label = loc(tl.label);
+  }
+  if (profile && !profile.pages.some(p => p.pageId === 'widgets')) profile.pages.push({ pageId: 'widgets', name: 'WIDGETS', order: 6, themeId: 'aurora', grid: { columns: 5, rows: 3 }, tiles: [
+    { tileId: 'w-timer', kind: 'timer', row: 0, col: 0, rowSpan: 2, colSpan: 1, label: tr('포모도로', 'Pomodoro'), style: {}, bindings: {}, widget: { timerMode: 'pomodoro', workMin: 25, breakMin: 5, rounds: 4 } },
+    { tileId: 'w-wx', kind: 'weather', row: 0, col: 1, rowSpan: 1, colSpan: 2, label: tr('날씨', 'Weather'), style: {}, bindings: {}, widget: { weatherStyle: 'detail' } },
+    { tileId: 'w-cal', kind: 'calendar', row: 0, col: 3, rowSpan: 2, colSpan: 2, label: '', style: {}, bindings: {}, widget: { firstDay: 0 } },
+    { tileId: 'w-note', kind: 'note', row: 1, col: 1, rowSpan: 2, colSpan: 2, label: tr('오늘 할 일', "Today's jobs"), style: {}, bindings: {}, widget: { text: tr('# 방송 준비\n- [x] 마이크 테스트\n- [ ] OBS 장면 정리\n- [ ] 썸네일 **업로드**', '# Stream prep\n- [x] Mic test\n- [ ] Sort OBS scenes\n- [ ] Upload **thumbnail**') } },
+    { tileId: 'w-sw', kind: 'timer', row: 2, col: 0, rowSpan: 1, colSpan: 1, label: tr('스톱워치', 'Stopwatch'), style: {}, bindings: {}, widget: { timerMode: 'stopwatch' } },
+    { tileId: 'w-cd', kind: 'timer', row: 2, col: 3, rowSpan: 1, colSpan: 2, label: tr('라면', 'Noodles'), style: {}, bindings: {}, widget: { timerMode: 'countdown', durationSec: 180 } },
+  ] });
   const now = () => Date.now();
   const ids = ['cpu.usage.total','gpu.nv.0.load','gpu.nv.0.temp','mem.load','mem.used','gpu.nv.0.memUsed','gpu.nv.0.memTotal','gpu.nv.0.power','net.total.rx','net.total.tx','disk.total.read','disk.total.write','game.fps','game.low1','game.frametime','sys.uptime','cpu.temp.package','proc.top'];
   const units = {'cpu.usage.total':'%','gpu.nv.0.load':'%','gpu.nv.0.temp':'°C','mem.load':'%','mem.used':'B','gpu.nv.0.memUsed':'B','gpu.nv.0.memTotal':'B','gpu.nv.0.power':'W','net.total.rx':'B/s','net.total.tx':'B/s','disk.total.read':'B/s','disk.total.write':'B/s','game.fps':'','game.low1':'','game.frametime':'ms','sys.uptime':'s','cpu.temp.package':'°C','proc.top':''};
@@ -13,19 +33,19 @@
     call(method, argsJson) {
       const args = JSON.parse(argsJson || '[]');
       if (method === 'ready') return JSON.stringify({
-        link: scenario === 'pair' ? { state: 'UNPAIRED', ko: '페어링 필요', canControl: false, paired: false, host: null } : { state: scenario === 'offline' ? 'OFFLINE' : 'ONLINE', ko: scenario === 'offline' ? '오프라인' : '연결됨', canControl: scenario !== 'offline', paired: true, host: 'TRAY-PC', error: scenario === 'offline' ? { message: 'PC에 연결할 수 없습니다.' } : null },
+        link: scenario === 'pair' ? { state: 'UNPAIRED', ko: '', canControl: false, paired: false, host: null } : { state: scenario === 'offline' ? 'OFFLINE' : 'ONLINE', ko: '', canControl: scenario !== 'offline', paired: true, host: 'TRAY-PC', error: scenario === 'offline' ? { message: tr('PC에 연결할 수 없습니다.', 'Cannot reach the PC.') } : null },
         profile: scenario === 'pair' ? null : profile, catalog, appState: { audio: { volume: 42, muted: false }, mic: { muted: true } },
         media: { title: 'Midnight City', artist: 'M83', status: 'Playing', positionSec: 83, durationSec: 243, positionAt: new Date().toISOString(), rate: 1 },
         device: { battery: 78, charging: true, thermal: 0 }, prefs: { lastPage: params.get('page') || null } });
       if (method === 'subscribe') {
         const sub = args[0];
         setTimeout(() => { const hist = {}; for (const id of sub) if (base[id]) hist[id] = Array.from({ length: 120 }, (_, k) => [now() - (120 - k) * 1000, val(id, k)]); window.deck.emit('teleHist', hist);
-          const t = {}; for (const id of sub) { if (base[id]) t[id] = { v: val(id, 120), ts: now() }; else if (id === 'cpu.temp.package') t[id] = { v: null, s: 'PERMISSION_REQUIRED', ts: now() }; else if (id === 'proc.top') t[id] = { v: 3, ts: now(), t: 'chrome              4.2%   1520 MiB\nCode                2.9%    980 MiB\nobs64               1.8%    410 MiB' }; } window.deck.emit('tele', t); }, 50);
+          const t = {}; for (const id of sub) { if (base[id]) t[id] = { v: val(id, 120), ts: now() }; else if (id === 'cpu.temp.package') t[id] = { v: null, s: 'PERMISSION_REQUIRED', ts: now() }; else if (WX[id]) t[id] = WX[id]; else if (id === 'proc.top') t[id] = { v: 3, ts: now(), t: 'chrome              4.2%   1520 MiB\nCode                2.9%    980 MiB\nobs64               1.8%    410 MiB' }; } window.deck.emit('tele', t); }, 50);
         if (args[1]) setInterval(() => window.deck.emit('spectrum', Array.from({ length: 32 }, (_, i) => Math.max(0, .75 - i / 50 + .2 * Math.sin(now() / 180 + i)))), 60);
         return '{}';
       }
       if (method === 'info') return JSON.stringify({ hostName: 'TRAY-PC', addresses: '192.168.0.10 : 43728', fingerprint: 'WERC8GMRZGE196QVYK49JVXS4G', wol: 'D8:BB:C1:12:34:56', app: '1.1.0 (2)', device: 'Preview', display: '', cache: '' });
-      if (method === 'invoke') { const id = args[0]; window.deck.emit('runs', { [id]: { state: 'PENDING' } }); setTimeout(() => window.deck.emit('runs', { [id]: { state: id === 't-mute' ? 'FAILED' : 'SUCCESS', message: '이 PC에서 지원하지 않습니다' } }), 400); return '{}'; }
+      if (method === 'invoke') { const id = args[0]; window.deck.emit('runs', { [id]: { state: 'PENDING' } }); setTimeout(() => window.deck.emit('runs', { [id]: { state: id === 't-mute' ? 'FAILED' : 'SUCCESS', message: tr('이 PC에서 지원하지 않습니다', 'Not supported on this PC') } }), 400); return '{}'; }
       return '{}';
     }
   };

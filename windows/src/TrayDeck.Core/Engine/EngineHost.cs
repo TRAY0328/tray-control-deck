@@ -4,6 +4,7 @@ using TrayDeck.Core.Actions;
 using TrayDeck.Core.Automation;
 using TrayDeck.Core.Data;
 using TrayDeck.Core.Diagnostics;
+using TrayDeck.Core.I18n;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Network;
 using TrayDeck.Core.Platform;
@@ -43,8 +44,6 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     public BackupStore BackupRecords { get; }
     public AppCatalogStore AppCatalog { get; }
     public BackupService Backups { get; }
-    /// <summary>Online theme hub (the website's /api/themes). Engine-side network on purpose: the Studio page has none.</summary>
-    public ThemeHub Hub { get; }
     public HostIdentity Identity { get; }
     public PairingService Pairing { get; }
     public DeviceAuthenticator Auth { get; }
@@ -71,6 +70,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _confirmations = new();
     private readonly ConcurrentDictionary<string, byte[]> _thumbs = new();
     private readonly EngineSensorProvider _engineSensors;
+    public WeatherProvider Weather { get; }
     private int _reconnects;
 
     public EngineHost(IPlatform platform, EngineOptions options)
@@ -92,16 +92,20 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         BackupRecords = new BackupStore(Db);
         AppCatalog = new AppCatalogStore(Db);
         Backups = new BackupService(Db, BackupRecords, Profiles, Assets, Settings.Get("backup.dir", Path.Combine(options.DataRoot, "backups")), Log);
-        Hub = new ThemeHub(Path.Combine(options.DataRoot, "cache"));
         Identity = HostIdentity.LoadOrCreate(Path.Combine(options.DataRoot, "security"), platform.Secrets, c => Log.Info("security", c));
         Pairing = new PairingService(Identity, Devices, Audit);
         Auth = new DeviceAuthenticator(Identity, Devices);
         Server = new DeckServer(this);
         _engineSensors = new EngineSensorProvider(this);
-        Sensors = new SensorHub([.. platform.SensorProviders, _engineSensors], (c, d) => Log.Warn("sensors", c, d));
+        Weather = new WeatherProvider(() => new WeatherConfig(Settings.Get("weather.enabled", false), Settings.Get<double?>("weather.lat", null), Settings.Get<double?>("weather.lon", null), Settings.Get<string?>("weather.place", null)));
+        ObsLink = new ObsBridge(() => Obs, () => Settings.Get<string?>("obs.micInput", "Mic/Aux"), (c, m) => Log.Info("obs", m));
+        Discord = new DiscordBridge(() => Settings.Get("discord", new DiscordConfig(false, null, null)), (c, m) => Log.Info("discord", m));
+        Live = new LiveStatusProvider(ObsLink, Discord, platform.Media);
+        Sensors = new SensorHub([.. platform.SensorProviders, _engineSensors, Weather, Live], (c, d) => Log.Warn("sensors", c, d));
         Dispatcher = new ActionDispatcher(platform, this, Log);
         Macros = new MacroEngine(this, Ledger, Log);
         Rules = new RuleEngine(this) { Paused = Settings.Get("automation.paused", false), ManualGrace = TimeSpan.FromSeconds(Settings.Get("automation.manualGraceSec", 30)) };
+        Loc.Set(Settings.Get<string?>("ui.lang", null));
         RemotePaused = Settings.Get("remote.paused", false);
         ManualPinned = Settings.Get("deck.manualPinned", false);
         CurrentPageId = Settings.Get<string?>("deck.lastPage", null);
@@ -145,6 +149,9 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
             Log.Info("discovery", ok ? "MDNS_STARTED" : "MDNS_FAILED", $"{_advertiser.Name} {_advertiser.LastError}");
         }
         await Sensors.StartAsync();
+        ObsLink.Start();
+        Discord.Start();
+        _loops.Add(Task.Run(AutoUpdateCheckAsync));
         _loops.Add(Task.Run(() => Loop(250, RulesTick)));
         _loops.Add(Task.Run(() => Loop(1000, StateTick)));
         _loops.Add(Task.Run(() => Loop(2000, ProcessTick)));
@@ -179,6 +186,8 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         Macros.CancelAll();
         Platform.Input.ReleaseAll();
         Platform.Spectrum?.Stop();
+        try { await ObsLink.DisposeAsync(); } catch { }
+        try { await Discord.DisposeAsync(); } catch { }
         _cts.Cancel();
         try { await Task.WhenAll(_loops).WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         _advertiser?.Dispose();
@@ -308,6 +317,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         PublishAppState(force: true, only: s);
         if (CurrentPageId != null) s.Send(MessageTypes.PageSelect, new JsonObject { ["pageId"] = CurrentPageId, ["source"] = "restore", ["pinned"] = ManualPinned });
         if (_lastMedia != null) s.Send(MessageTypes.MediaState, _lastMedia);
+        OfferUpdateTo(s);
         Rules.OnEvent(new DeckEvent(TriggerTypes.DeviceConnected, DeviceId: s.DeviceId));
         Emit("device.connected", new JsonObject { ["deviceId"] = s.DeviceId, ["name"] = s.DeviceName, ["address"] = s.Remote?.ToString() });
     }
@@ -419,6 +429,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
                 var added = ids.Except(s.Subscriptions).ToList();
                 lock (s.Subscriptions) { s.Subscriptions.Clear(); s.Subscriptions.UnionWith(ids); }
                 s.SpectrumSubscribed = b.GetBool("spectrum") == true;
+                s.FxAudioSubscribed = b.GetBool("fxAudio") == true;
                 UpdateSpectrum();
                 UpdateDemand();
                 if (added.Count > 0) s.Send(MessageTypes.TelemetrySnapshot, TelemetrySnapshotJson(added, (int)(b.GetLong("historySamples") ?? 120)), lowPriority: false);
@@ -461,7 +472,10 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         if (profileId != _active.ProfileId || revision != _active.Revision) { Reject(ErrorCodes.RevisionStale); return; }
         var tile = _active.Pages.SelectMany(p => p.Tiles).FirstOrDefault(t => t.TileId == tileId);
         if (tile is null) { Reject(ErrorCodes.TileNotFound); return; }
-        if (!tile.Bindings.TryGetValue(gesture, out var binding)) { Reject(ErrorCodes.TileNotFound, "이 제스처에 연결된 동작이 없습니다"); return; }
+        // timer widgets run on the tablet; when a countdown/pomodoro phase ends the tablet may request the configured PC action
+        Binding? binding = gesture == "timerEnd" && tile.Kind == TileKinds.Timer && tile.Widget?.OnFinishActionId is { } fin ? new Binding { ActionId = fin }
+            : tile.Bindings.TryGetValue(gesture, out var b0) ? b0 : null;
+        if (binding is null) { Reject(ErrorCodes.TileNotFound, "이 제스처에 연결된 동작이 없습니다"); return; }
         var action = _active.Actions.FirstOrDefault(a => a.ActionId == binding.ActionId);
         if (action is null) { Reject(ErrorCodes.TileNotFound); return; }
         if (!action.Enabled) { Reject(ErrorCodes.ActionDisabled); return; }
@@ -568,7 +582,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
 
     public void OnRunChanged(MacroRun run)
     {
-        var body = new JsonObject { ["executionId"] = run.ExecutionId, ["macroId"] = run.MacroId, ["name"] = run.Name, ["state"] = run.State, ["completed"] = run.CompletedSteps, ["total"] = run.TotalSteps };
+        var body = new JsonObject { ["executionId"] = run.ExecutionId, ["macroId"] = run.MacroId, ["name"] = run.Name, ["state"] = run.State, ["completed"] = run.CompletedSteps, ["total"] = run.TotalSteps, ["currentStep"] = run.CurrentStep };
         Server.Broadcast(MessageTypes.AutomationState, new JsonObject { ["macro"] = body });
         Emit("macro.state", body);
     }
@@ -776,7 +790,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     private bool _spectrumSilentSent;
     private void UpdateSpectrum()
     {
-        bool want = Settings.Get("visualizer.enabled", false) && Server.Sessions.Any(s => s.SpectrumSubscribed) && Platform.Spectrum != null;
+        bool want = Settings.Get("visualizer.enabled", false) && (Server.Sessions.Any(s => s.SpectrumSubscribed) || StudioAudioWatch || Server.Sessions.Any(s => s.FxAudioSubscribed)) && Platform.Spectrum != null;
         if (want == _spectrumOn) return;
         _spectrumOn = want;
         if (want)
@@ -789,6 +803,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
                     foreach (var s in Server.Sessions.Where(x => x.SpectrumSubscribed)) s.Send(MessageTypes.MediaSpectrum, new JsonObject { ["silent"] = true }, lowPriority: true);
                     return;
                 }
+                PublishFxAudio(bands);
                 if (DateTime.UtcNow - _lastSpectrumSent < TimeSpan.FromMilliseconds(45)) return;
                 _lastSpectrumSent = DateTime.UtcNow; _spectrumSilentSent = false;
                 var arr = new JsonArray(bands.Select(v => (JsonNode)Math.Round(v, 3)).ToArray());

@@ -27,7 +27,7 @@ public partial class App : Application
         StartPage = e.Args.FirstOrDefault(a => a.StartsWith("--page="))?[7..];
         DispatcherUnhandledException += (_, ex) =>
         {
-            MessageBox.Show(TrayDeck.Core.L10n.T("예기치 않은 오류: {0}", ex.Exception.Message), "TRAY Control Deck Studio", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show("예기치 않은 오류: " + ex.Exception.Message, "TRAY Control Deck Studio", MessageBoxButton.OK, MessageBoxImage.Error);
             ex.Handled = true;
         };
         base.OnStartup(e);

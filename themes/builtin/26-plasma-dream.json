@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 18
+  },
+  "i18n": {
+    "en": {
+      "description": "A swirl of flowing plasma colours.",
+      "tags": [
+        "Dreamy",
+        "Colourful"
+      ]
+    },
+    "ja": {
+      "description": "流れるプラズマ色の渦。",
+      "tags": [
+        "幻想的",
+        "カラフル"
+      ]
+    },
+    "zh-CN": {
+      "description": "流动等离子色彩的漩涡。",
+      "tags": [
+        "梦幻",
+        "多彩"
+      ]
+    }
   }
 }

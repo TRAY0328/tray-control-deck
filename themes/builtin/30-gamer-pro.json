@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Particles joined like constellations with full RGB.",
+      "tags": [
+        "Gaming",
+        "RGB"
+      ]
+    },
+    "ja": {
+      "description": "星座のようにつながる粒子とフル RGB。",
+      "tags": [
+        "ゲーミング",
+        "RGB"
+      ]
+    },
+    "zh-CN": {
+      "description": "如星座般相连的粒子与全套 RGB。",
+      "tags": [
+        "游戏",
+        "RGB"
+      ]
+    }
   }
 }

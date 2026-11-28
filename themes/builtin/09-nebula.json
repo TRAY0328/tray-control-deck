@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 18
+  },
+  "i18n": {
+    "en": {
+      "description": "A dreamlike nebula with sparkling stars.",
+      "tags": [
+        "Space",
+        "Dreamy"
+      ]
+    },
+    "ja": {
+      "description": "幻想的な星雲ときらめく星。",
+      "tags": [
+        "宇宙",
+        "幻想的"
+      ]
+    },
+    "zh-CN": {
+      "description": "梦幻星云与闪耀星光。",
+      "tags": [
+        "宇宙",
+        "梦幻"
+      ]
+    }
   }
 }

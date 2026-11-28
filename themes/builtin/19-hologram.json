@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 10
+  },
+  "i18n": {
+    "en": {
+      "description": "Rainbow hologram panels over a hex grid.",
+      "tags": [
+        "Sci-fi",
+        "Holo"
+      ]
+    },
+    "ja": {
+      "description": "虹色のホログラムパネルとヘックスグリッド。",
+      "tags": [
+        "SF",
+        "ホロ"
+      ]
+    },
+    "zh-CN": {
+      "description": "彩虹全息面板配六边形网格。",
+      "tags": [
+        "科幻",
+        "全息"
+      ]
+    }
   }
 }

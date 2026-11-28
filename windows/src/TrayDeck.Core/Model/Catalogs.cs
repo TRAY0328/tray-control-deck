@@ -5,10 +5,8 @@ namespace TrayDeck.Core.Model;
 public sealed record ActionTypeInfo(string Type, string Category, string NameKo, string Risk, bool Idempotent,
     bool TabletLocal = false, bool NeedsUnlockedSession = false, string ArgsHint = "")
 {
-    /// <summary>English display name (falls back to the Korean one when not translated).</summary>
-    public string NameEn => ActionCatalogEnglish.Name.GetValueOrDefault(Type, NameKo);
-    /// <summary>English category label.</summary>
-    public string CategoryEn => ActionCatalogEnglish.Category.GetValueOrDefault(Category, Category);
+    /// <summary>Stable id of the category (the UI translates it: action.cat.&lt;key&gt;).</summary>
+    public string CategoryKey => ActionCatalog.CategoryKeys.GetValueOrDefault(Category, "other");
 }
 
 /// <summary>Spec §07.1 action catalog. Every entry here has a real handler (see ActionDispatcher / tablet).</summary>
@@ -47,10 +45,19 @@ public static class ActionCatalog
         new("media.open", "미디어", "영상/음악 열기 (PC)", RiskClass.Low, false, ArgsHint: "path | url, player(default|vlc), fullscreen, rate, monitor"),
         new("media.playlist", "미디어", "재생목록 열기 (PC)", RiskClass.Low, false, ArgsHint: "items[], player"),
         new("obs.scene", "방송", "OBS 장면 전환", RiskClass.Low, true, ArgsHint: "scene"),
+        new("obs.scene.step", "방송", "OBS 장면 다음·이전", RiskClass.Low, true, ArgsHint: "step(1 | -1)"),
+        new("obs.mute", "방송", "OBS 마이크 음소거", RiskClass.Low, false, ArgsHint: "mode(toggle|on|off)"),
         new("obs.record", "방송", "OBS 녹화 토글", RiskClass.Medium, false, ArgsHint: "mode(toggle|start|stop)"),
         new("obs.stream", "방송", "OBS 방송 토글", RiskClass.High, false, ArgsHint: "mode(toggle|start|stop)"),
         new("discord.mute", "방송", "Discord 마이크(단축키)", RiskClass.Low, false, NeedsUnlockedSession: false, ArgsHint: "keys[] (Discord에 등록한 전역 단축키)"),
         new("discord.deafen", "방송", "Discord 헤드셋(단축키)", RiskClass.Low, false, ArgsHint: "keys[]"),
+        new("discord.voice.mute", "방송", "Discord 마이크 음소거 (RPC)", RiskClass.Low, false, ArgsHint: "mode(toggle|on|off)"),
+        new("discord.voice.deafen", "방송", "Discord 헤드셋 차단 (RPC)", RiskClass.Low, false, ArgsHint: "mode(toggle|on|off)"),
+        new("net.http", "네트워크", "HTTP 요청 (Webhook·REST)", RiskClass.Medium, false, ArgsHint: "method, url, headers{}, body | json, expectStatus, timeoutSec"),
+        new("net.ws", "네트워크", "WebSocket 메시지", RiskClass.Medium, false, ArgsHint: "url(ws/wss), message, waitSec"),
+        new("net.osc", "네트워크", "OSC 메시지 (UDP)", RiskClass.Low, false, ArgsHint: "host, port, address, args[]"),
+        new("net.udp", "네트워크", "UDP 패킷 전송", RiskClass.Low, false, ArgsHint: "host, port, text | hex"),
+        new("smarthome.ha", "스마트홈", "Home Assistant 서비스 호출", RiskClass.Medium, false, ArgsHint: "baseUrl, tokenSetting, domain, service, entityId, data{}"),
         new("script.run", "자동화", "승인된 스크립트 실행", RiskClass.High, false, ArgsHint: "exe, argv[], workingDir, timeoutSec"),
         new("macro.run", "자동화", "매크로 실행", RiskClass.Medium, false, ArgsHint: "macroId"),
         new("macro.cancel", "자동화", "매크로 취소", RiskClass.Low, true, ArgsHint: "macroId"),
@@ -69,6 +76,14 @@ public static class ActionCatalog
         new("pc.schedule", "전원", "예약 종료/재부팅", RiskClass.High, false, ArgsHint: "kind(shutdown|restart), at(HH:mm) | inMinutes"),
         new("pc.wake", "전원", "PC 켜기 (Wake-on-LAN)", RiskClass.Medium, false, TabletLocal: true),
     ];
+
+    /// <summary>Category label → stable key. Korean is the source catalogue language; the UI shows a translation.</summary>
+    public static readonly Dictionary<string, string> CategoryKeys = new()
+    {
+        ["앱"] = "app", ["파일"] = "file", ["입력"] = "input", ["시스템"] = "system", ["오디오"] = "audio", ["미디어"] = "media",
+        ["방송"] = "stream", ["자동화"] = "automation", ["조작대"] = "deck", ["모니터"] = "display", ["전원"] = "power",
+        ["네트워크"] = "network", ["스마트홈"] = "smarthome",
+    };
 
     public static readonly Dictionary<string, ActionTypeInfo> ByType = All.ToDictionary(a => a.Type);
     public static ActionTypeInfo? Get(string type) => ByType.GetValueOrDefault(type);

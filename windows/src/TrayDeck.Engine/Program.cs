@@ -37,11 +37,10 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show(TrayDeck.Core.L10n.T("TRAY Control Deck 엔진을 시작하지 못했습니다.\n\n{0}", ex.Message), "TRAY Control Deck", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("TRAY Control Deck 엔진을 시작하지 못했습니다.\n\n" + ex.Message, "TRAY Control Deck", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
 
-        TrayDeck.Core.L10n.SetLanguage(engine.Settings.Get<string?>(TrayDeck.Core.L10n.SettingKey, null));
         var ipc = new IpcServer(EngineIpc.PipeName(SecurePipe.UserKey()), SecurePipe.Create, (c, d) => engine.Log.Warn("ipc", c, d));
         EngineIpc.Register(ipc, engine);
         RegisterWindowsMethods(ipc, engine, baseDir);

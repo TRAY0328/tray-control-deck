@@ -1,0 +1,4 @@
+<resources>
+    <string name="scan_hint">PC Studio の QR コードを四角の中に合わせてください</string>
+    <string name="cancel">キャンセル</string>
+</resources>

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Storage;
+using TrayDeck.Core.I18n;
 
 namespace TrayDeck.Core.Data;
 
@@ -36,7 +37,7 @@ public static partial class ThemePackage
     public static ThemePackReport Import(string path, AssetStore assets)
     {
         using var zip = ZipFile.OpenRead(path);
-        if (zip.Entries.Count > MaxEntries) throw new InvalidDataException(L10n.T("테마팩 파일 수 상한 초과"));
+        if (zip.Entries.Count > MaxEntries) throw new InvalidDataException(Loc.T("테마팩 파일 수 상한 초과"));
         long total = 0;
         byte[]? packJson = null; string? license = null, readme = null;
         var themeBytes = new List<(string name, byte[] data)>();
@@ -47,25 +48,25 @@ public static partial class ThemePackage
             var name = e.FullName;
             if (name.EndsWith('/')) continue;
             if (name.Contains('\\') || name.StartsWith('/') || name.Contains("..") || name.Contains(':') || Path.IsPathRooted(name))
-                throw new InvalidDataException(L10n.T("허용되지 않는 경로: {0}", name));
-            if ((e.ExternalAttributes >> 16 & 0xF000) == 0xA000) throw new InvalidDataException(L10n.T("심볼릭 링크는 허용되지 않습니다"));
+                throw new InvalidDataException(Loc.T("허용되지 않는 경로: ") + name);
+            if ((e.ExternalAttributes >> 16 & 0xF000) == 0xA000) throw new InvalidDataException(Loc.T("심볼릭 링크는 허용되지 않습니다"));
             total += e.Length;
-            if (total > MaxTotalBytes) throw new InvalidDataException(L10n.T("테마팩 총 크기 상한(3 GiB) 초과"));
+            if (total > MaxTotalBytes) throw new InvalidDataException(Loc.T("테마팩 총 크기 상한(3 GiB) 초과"));
             if (e.Length > (1 << 20) && e.CompressedLength > 0 && e.Length / (double)e.CompressedLength > ProfilePackage.MaxRatio)
-                throw new InvalidDataException(L10n.T("비정상 압축률 (압축 폭탄 의심): {0}", name));
+                throw new InvalidDataException(Loc.T("비정상 압축률 (압축 폭탄 의심): ") + name);
             if (name == "pack.json") packJson = ReadLimited(e, MaxJson);
-            else if (ThemeEntryRx().IsMatch(name)) { if (themeBytes.Count >= MaxThemes) throw new InvalidDataException(L10n.T("테마는 팩당 최대 {0}개", MaxThemes)); themeBytes.Add((name, ReadLimited(e, MaxJson))); }
-            else if (AssetEntryRx().Match(name) is { Success: true } am) { if (e.Length > AssetStore.MaxVideo) throw new InvalidDataException(L10n.T("자산 크기 상한 초과: {0}", name)); assetEntries.Add((e, am.Groups[1].Value)); }
-            else if (PreviewRx().IsMatch(name)) { if (e.Length > MaxPreview) throw new InvalidDataException(L10n.T("미리보기 이미지가 너무 큽니다")); preview = e; }
+            else if (ThemeEntryRx().IsMatch(name)) { if (themeBytes.Count >= MaxThemes) throw new InvalidDataException(Loc.F("테마는 팩당 최대 {p0}개", ("p0", MaxThemes))); themeBytes.Add((name, ReadLimited(e, MaxJson))); }
+            else if (AssetEntryRx().Match(name) is { Success: true } am) { if (e.Length > AssetStore.MaxVideo) throw new InvalidDataException(Loc.T("자산 크기 상한 초과: ") + name); assetEntries.Add((e, am.Groups[1].Value)); }
+            else if (PreviewRx().IsMatch(name)) { if (e.Length > MaxPreview) throw new InvalidDataException(Loc.T("미리보기 이미지가 너무 큽니다")); preview = e; }
             else if (name is "LICENSE" or "LICENSE.txt" or "LICENSE.md") license = Encoding.UTF8.GetString(ReadLimited(e, MaxText));
             else if (name == "README.md") readme = Encoding.UTF8.GetString(ReadLimited(e, MaxText));
-            else throw new InvalidDataException(L10n.T("테마팩에 허용되지 않는 항목: {0}", name));
+            else throw new InvalidDataException(Loc.T("테마팩에 허용되지 않는 항목: ") + name);
         }
-        if (packJson is null) throw new InvalidDataException(L10n.T("pack.json이 없습니다 — .traytheme 파일이 아닙니다"));
-        if (themeBytes.Count == 0) throw new InvalidDataException(L10n.T("테마(themes/*.json)가 없습니다"));
-        var pj = JsonNode.Parse(packJson) as JsonObject ?? throw new InvalidDataException(L10n.T("pack.json 형식 오류"));
-        if (pj["format"]?.ToString() != "traytheme") throw new InvalidDataException(L10n.T("pack.json format이 traytheme이 아닙니다"));
-        if (pj["formatVersion"]?.GetValue<int>() is not 1) throw new InvalidDataException(L10n.T("지원하지 않는 테마팩 버전 (이 앱은 1)"));
+        if (packJson is null) throw new InvalidDataException(Loc.T("pack.json이 없습니다 — .traytheme 파일이 아닙니다"));
+        if (themeBytes.Count == 0) throw new InvalidDataException(Loc.T("테마(themes/*.json)가 없습니다"));
+        var pj = JsonNode.Parse(packJson) as JsonObject ?? throw new InvalidDataException(Loc.T("pack.json 형식 오류"));
+        if (pj["format"]?.ToString() != "traytheme") throw new InvalidDataException(Loc.T("pack.json format이 traytheme이 아닙니다"));
+        if (pj["formatVersion"]?.GetValue<int>() is not 1) throw new InvalidDataException(Loc.T("지원하지 않는 테마팩 버전 (이 앱은 1)"));
         string? S(string k, int max) => pj[k]?.ToString() is { } v ? (v.Length > max ? v[..max] : v) : null;
         var meta = new ThemePackMeta(S("name", 60) ?? Path.GetFileNameWithoutExtension(path), S("author", 80), S("description", 500), S("license", 60), S("homepage", 200));
 
@@ -78,12 +79,12 @@ public static partial class ThemePackage
         {
             ThemeDef t;
             try { t = Json.Deserialize<ThemeDef>(Encoding.UTF8.GetString(data)) ?? throw new InvalidDataException(); }
-            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException(L10n.T("테마 JSON 형식 오류: {0}", name)); }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException(Loc.T("테마 JSON 형식 오류: ") + name); }
             ProfileValidator.ValidateTheme(t, $"themes[{t.ThemeId}]", (p, m) => issues.Add(new("error", p, m)), (p, m) => issues.Add(new("warning", p, m)),
-                (p, h) => { if (!packHashes.Contains(h) && !assets.Exists(h)) issues.Add(new("error", p, L10n.T("팩에도 저장소에도 없는 자산 {0}", h[..Math.Min(12, h.Length)]))); }, seen);
+                (p, h) => { if (!packHashes.Contains(h) && !assets.Exists(h)) issues.Add(new("error", p, Loc.T("팩에도 저장소에도 없는 자산 ") + h[..Math.Min(12, h.Length)])); }, seen);
             themes.Add(t);
         }
-        if (issues.Any(i => i.Severity == "error")) throw new InvalidDataException(L10n.T("테마 검증 실패:\n{0}", string.Join("\n", issues.Where(i => i.Severity == "error").Take(10).Select(i => $"• {i.Path}: {i.Message}"))));
+        if (issues.Any(i => i.Severity == "error")) throw new InvalidDataException(Loc.T("테마 검증 실패:\n") + string.Join("\n", issues.Where(i => i.Severity == "error").Take(10).Select(i => $"• {i.Path}: {i.Message}")));
 
         int imported = 0;
         var dir = Path.Combine(Path.GetTempPath(), "traydeck-theme-" + Guid.NewGuid().ToString("N"));
@@ -95,7 +96,7 @@ public static partial class ThemePackage
                 // friendly original name for the media library: "<pack> · <file>"
                 var tmp = Path.Combine(dir, Safe(meta.Name) + "-" + hash[..8] + Path.GetExtension(e.FullName));
                 using (var src = e.Open()) using (var dst = System.IO.File.Create(tmp)) CopyLimited(src, dst, AssetStore.MaxVideo);
-                if (Hashing.Sha256File(tmp) != hash) throw new InvalidDataException(L10n.T("자산 해시 불일치 (손상된 테마팩): {0}", hash[..12]));
+                if (Hashing.Sha256File(tmp) != hash) throw new InvalidDataException(Loc.T("자산 해시 불일치 (손상된 테마팩): ") + hash[..12]);
                 assets.Import(tmp, "theme");
                 imported++;
             }
@@ -113,7 +114,7 @@ public static partial class ThemePackage
 
     public static void Export(IReadOnlyList<ThemeDef> themes, ThemePackMeta meta, AssetStore assets, string path, string? previewHash = null, string? licenseText = null)
     {
-        if (themes.Count is 0 or > MaxThemes) throw new ArgumentException(L10n.T("테마 1~{0}개를 선택하세요", MaxThemes));
+        if (themes.Count is 0 or > MaxThemes) throw new ArgumentException(Loc.F("테마 1~{p0}개를 선택하세요", ("p0", MaxThemes)));
         var tmp = path + ".tmp";
         using (var fs = System.IO.File.Create(tmp))
         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
@@ -144,7 +145,7 @@ public static partial class ThemePackage
     {
         "image/png" => "png", "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", "image/svg+xml" => "svg",
         "video/mp4" => "mp4", "video/webm" => "webm", "video/quicktime" => "mov", "video/x-matroska" => "mkv",
-        _ => throw new InvalidDataException(L10n.T("테마팩에 넣을 수 없는 자산 형식: {0}", mime))
+        _ => throw new InvalidDataException(Loc.T("테마팩에 넣을 수 없는 자산 형식: ") + mime)
     };
     private static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').Take(40).ToArray());
     private static void Text(ZipArchive z, string name, string text) { using var w = new StreamWriter(z.CreateEntry(name, CompressionLevel.Optimal).Open(), new UTF8Encoding(false)); w.Write(text); }
@@ -154,6 +155,6 @@ public static partial class ThemePackage
     private static void CopyLimited(Stream src, Stream dst, long max)
     {
         var buf = new byte[81920]; long n = 0; int r;
-        while ((r = src.Read(buf, 0, buf.Length)) > 0) { n += r; if (n > max) throw new InvalidDataException(L10n.T("항목 크기 상한 초과")); dst.Write(buf, 0, r); }
+        while ((r = src.Read(buf, 0, buf.Length)) > 0) { n += r; if (n > max) throw new InvalidDataException(Loc.T("항목 크기 상한 초과")); dst.Write(buf, 0, r); }
     }
 }

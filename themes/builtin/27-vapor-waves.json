@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Waves rolling over a violet dusk.",
+      "tags": [
+        "Synthwave",
+        "Calm"
+      ]
+    },
+    "ja": {
+      "description": "紫の夕暮れに流れる波。",
+      "tags": [
+        "シンセウェーブ",
+        "落ち着き"
+      ]
+    },
+    "zh-CN": {
+      "description": "紫色黄昏上涌动的波浪。",
+      "tags": [
+        "合成波",
+        "沉静"
+      ]
+    }
   }
 }

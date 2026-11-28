@@ -56,5 +56,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Contour lines on paper in a warm light theme.",
+      "tags": [
+        "Light",
+        "Minimal"
+      ]
+    },
+    "ja": {
+      "description": "紙の上の等高線、温かみのあるライトテーマ。",
+      "tags": [
+        "ライト",
+        "ミニマル"
+      ]
+    },
+    "zh-CN": {
+      "description": "纸张等高线，温暖的浅色主题。",
+      "tags": [
+        "浅色",
+        "极简"
+      ]
+    }
   }
 }

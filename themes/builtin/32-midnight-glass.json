@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 22
+  },
+  "i18n": {
+    "en": {
+      "description": "Glass panels over soft bokeh light.",
+      "tags": [
+        "Luxury",
+        "Dark"
+      ]
+    },
+    "ja": {
+      "description": "柔らかなボケ光の上のガラスパネル。",
+      "tags": [
+        "高級",
+        "ダーク"
+      ]
+    },
+    "zh-CN": {
+      "description": "柔和散景光上的玻璃面板。",
+      "tags": [
+        "高级",
+        "深色"
+      ]
+    }
   }
 }

@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 20
+  },
+  "i18n": {
+    "en": {
+      "description": "A quiet night with rain outside the window.",
+      "tags": [
+        "Weather",
+        "Calm"
+      ]
+    },
+    "ja": {
+      "description": "窓の外に雨が降る静かな夜。",
+      "tags": [
+        "天気",
+        "落ち着き"
+      ]
+    },
+    "zh-CN": {
+      "description": "窗外细雨的静谧夜晚。",
+      "tags": [
+        "天气",
+        "沉静"
+      ]
+    }
   }
 }

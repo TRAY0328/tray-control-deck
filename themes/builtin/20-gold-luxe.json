@@ -58,5 +58,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Luxurious black and gold metal.",
+      "tags": [
+        "Luxury",
+        "Dark"
+      ]
+    },
+    "ja": {
+      "description": "黒と金の高級感ある金属の質感。",
+      "tags": [
+        "高級",
+        "ダーク"
+      ]
+    },
+    "zh-CN": {
+      "description": "黑金配色的奢华金属质感。",
+      "tags": [
+        "高级",
+        "深色"
+      ]
+    }
   }
 }

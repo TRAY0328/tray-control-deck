@@ -1,0 +1,86 @@
+/* TRAY Control Deck — installable web deck (iOS/iPadOS PWA + desktop browsers). Touch-first, dark, quiet. */
+:root{
+  --bg:#0a0e1a; --surface:#151b2b; --surface2:#1d2538; --text:#f2f5fa; --dim:#93a0b8;
+  --accent:#5b8cff; --accent2:#3fd6e0; --ok:#37d58a; --warn:#f5b23c; --bad:#f25c63;
+  --r:16px; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
+  overflow:hidden;overscroll-behavior:none}
+.aurora{position:fixed;inset:-20%;z-index:0;pointer-events:none;filter:blur(70px);opacity:.55}
+.aurora i{position:absolute;width:45vmax;height:45vmax;border-radius:50%;animation:float 16s ease-in-out infinite}
+.aurora i:nth-child(1){left:-10vmax;top:-10vmax;background:#2d4ea8}
+.aurora i:nth-child(2){right:-12vmax;top:6vmax;background:#116e80;animation-delay:-5s}
+.aurora i:nth-child(3){left:10vmax;bottom:-14vmax;background:#4a2a7a;animation-delay:-9s}
+@keyframes float{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(3vmax,-2vmax,0)}}
+.screen{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column}
+.hidden{display:none !important}
+
+/* boot */
+#boot{align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
+#boot h1{font-size:22px;letter-spacing:.16em;margin:0;font-weight:800}
+#boot p{color:var(--dim);margin:0;font-size:13px}
+.mark{position:relative;width:64px;height:64px;display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.mark b{border-radius:8px;background:linear-gradient(140deg,#7aa2ff,#63e6ff);animation:pop 1.2s ease-in-out infinite}
+.mark b:nth-child(2){animation-delay:.1s;background:linear-gradient(140deg,#63e6ff,#8affd1)}
+.mark b:nth-child(3){animation-delay:.2s;background:linear-gradient(140deg,#b9a0ff,#7aa2ff)}
+.mark b:nth-child(4){animation-delay:.3s;background:linear-gradient(140deg,#8affd1,#c79bff)}
+@keyframes pop{0%,100%{transform:scale(.9);opacity:.75}50%{transform:scale(1);opacity:1}}
+
+/* pairing */
+#pair{align-items:center;justify-content:center;padding:calc(var(--safe-t) + 20px) 16px calc(var(--safe-b) + 20px)}
+.card{background:linear-gradient(160deg,rgba(30,38,58,.96),rgba(16,21,34,.98));border:1px solid rgba(255,255,255,.1);
+  border-radius:22px;padding:20px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.pair-card{width:min(460px,100%)}
+.pair-card h2{margin:0 0 6px;font-size:19px}
+.pair-card .sub{color:var(--dim);font-size:13px;margin:0 0 16px;line-height:1.55}
+label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim);margin-bottom:12px}
+input{background:#0c111d;border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:12px;padding:12px 13px;font-size:16px;
+  font-family:inherit}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+button{font-family:inherit;font-size:15px;border:0;border-radius:12px;background:var(--surface2);color:var(--text);padding:11px 14px}
+button.primary{background:linear-gradient(120deg,#6f9bff,#4f7eff);color:#fff;font-weight:700;width:100%;padding:13px}
+button:disabled{opacity:.55}
+.small{font-size:12px;line-height:1.5}
+.dim{color:var(--dim)}
+
+/* deck */
+#deck{padding:calc(var(--safe-t) + 6px) 0 calc(var(--safe-b) + 6px)}
+#top{display:flex;align-items:center;gap:8px;padding:2px 14px 8px;font-size:12px;color:var(--dim)}
+.pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);
+  border-radius:999px;padding:4px 10px;color:var(--text)}
+.pill i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.rtt{margin-left:auto;font-variant-numeric:tabular-nums}
+#pages{display:flex;flex:1;min-height:0;transition:transform .38s cubic-bezier(.2,.9,.2,1)}
+.page{flex:0 0 100%;padding:2px 10px;min-width:0}
+.grid{display:grid;gap:8px;height:100%}
+.tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:0;
+  background:linear-gradient(160deg,rgba(40,50,74,.92),rgba(22,28,44,.95));border:1px solid rgba(255,255,255,.09);
+  border-radius:var(--r);color:var(--text);padding:8px;text-align:center;font-size:13px;font-weight:600;overflow:hidden;
+  transition:transform .12s,box-shadow .2s,border-color .2s}
+.tile::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 0%,color-mix(in srgb,var(--accent) 26%,transparent),transparent 70%);opacity:.5;pointer-events:none}
+.tile:active{transform:scale(.96)}
+.tile.busy{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn),0 0 22px -8px var(--warn)}
+.tile.ok{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok),0 0 26px -8px var(--ok)}
+.tile.bad{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad),0 0 26px -8px var(--bad)}
+.tile .lbl{position:relative;z-index:1;word-break:break-word;line-height:1.2;max-height:3.6em;overflow:hidden}
+.tile .val{position:relative;z-index:1;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.tile.busy .lbl::after{content:"";display:block;margin:6px auto 0;width:14px;height:14px;border-radius:50%;border:2px solid var(--warn);border-top-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#dots{display:flex;gap:6px;justify-content:center;padding:8px 0 2px;min-height:18px}
+#dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.22)}
+#dots i.on{background:var(--accent);box-shadow:0 0 10px var(--accent)}
+
+/* toasts */
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--safe-b) + 16px);z-index:20;display:flex;flex-direction:column;gap:6px;
+  width:min(560px,92vw);pointer-events:none}
+.toast{background:rgba(20,26,40,.96);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px;font-size:13px;
+  box-shadow:0 16px 40px rgba(0,0,0,.45);animation:toastIn .3s cubic-bezier(.2,.9,.2,1) both}
+.toast.out{opacity:0;transform:translateY(6px);transition:.4s}
+.toast.bad{border-color:rgba(242,92,99,.5)}
+.toast.warn{border-color:rgba(245,178,60,.45)}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+@media (min-width:900px){ body{font-size:15px} .grid{gap:12px} .tile{border-radius:18px;font-size:15px} }
+@media (prefers-reduced-motion:reduce){ .aurora i{animation:none} #pages{transition:none} .tile{transition:none} }

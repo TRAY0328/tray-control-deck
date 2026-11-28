@@ -56,5 +56,28 @@
     "border": 1.5,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "A red tactical HUD and radar grid.",
+      "tags": [
+        "Gaming",
+        "Military"
+      ]
+    },
+    "ja": {
+      "description": "赤いタクティカル HUD とレーダーグリッド。",
+      "tags": [
+        "ゲーミング",
+        "ミリタリー"
+      ]
+    },
+    "zh-CN": {
+      "description": "红色战术 HUD 与雷达网格。",
+      "tags": [
+        "游戏",
+        "军事"
+      ]
+    }
   }
 }

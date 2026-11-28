@@ -54,5 +54,28 @@
     "border": 1.0,
     "iconStyle": "tint",
     "blur": 14
+  },
+  "i18n": {
+    "en": {
+      "description": "Bubbles rising through deep water.",
+      "tags": [
+        "Nature",
+        "Ocean"
+      ]
+    },
+    "ja": {
+      "description": "深い海の中を昇る泡。",
+      "tags": [
+        "自然",
+        "海"
+      ]
+    },
+    "zh-CN": {
+      "description": "深海中升腾的气泡。",
+      "tags": [
+        "自然",
+        "海洋"
+      ]
+    }
   }
 }

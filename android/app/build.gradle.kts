@@ -21,8 +21,13 @@ android {
         applicationId = "com.tray.controldeck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.5.0"
+
+        // English edition: -PtrayDefaultLang=en builds the same package/versionCode with English as the
+        // default UI language (the in-app language picker still switches to Korean/Japanese/Chinese).
+        val trayDefaultLang = (project.findProperty("trayDefaultLang") as String?)?.takeIf { it in listOf("ko", "en", "ja", "zh-CN") } ?: "auto"
+        buildConfigField("String", "DEFAULT_LANG", "\"$trayDefaultLang\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -63,7 +68,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release")
+            // Release key when signing/keystore.properties is present; otherwise the debug key so CI can still build and
+            // the artifact is honestly labelled as test-signed (the CI job prints which one was used).
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -77,6 +84,13 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+// CI prints this so the release notes can state exactly how the APKs were signed.
+tasks.register("signingInfo") {
+    doLast {
+        println("SIGNING=" + if (signingProps.getProperty("storeFile") != null) "release-key" else "debug-fallback")
+    }
+}
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
@@ -106,7 +120,7 @@ dependencies {
 val themesDir = rootProject.file("../themes")
 val genThemeAssets = layout.buildDirectory.dir("generated/themeAssets")
 val bundleThemes by tasks.registering {
-    inputs.dir(themesDir.resolve("builtin")); inputs.dir(themesDir.resolve("runtime"))
+    inputs.dir(themesDir.resolve("builtin")); inputs.dir(themesDir.resolve("runtime")); inputs.dir(rootProject.file("../shared/ui"))
     outputs.dir(genThemeAssets)
     doLast {
         val out = genThemeAssets.get().asFile.resolve("ui/fx"); out.deleteRecursively(); out.mkdirs()
@@ -114,6 +128,9 @@ val bundleThemes by tasks.registering {
         val themes = themesDir.resolve("builtin").listFiles { f -> f.extension == "json" }!!.sortedBy { it.name }.map { it.readText().trim() }
         // ES module (the WebView CSP forbids fetch/connect, imports are allowed)
         out.resolve("builtin-themes.js").writeText("// generated from themes/builtin — do not edit\nexport default [\n" + themes.joinToString(",\n") + "\n];\n")
+        // v1.5.0: the update patch-notes overlay is shared with the Windows Studio (repo/shared/ui)
+        val shared = rootProject.file("../shared/ui")
+        if (shared.isDirectory) shared.listFiles { f -> f.extension in setOf("js", "css") }?.forEach { it.copyTo(out.resolve(it.name), true) }
     }
 }
 android.sourceSets.getByName("main").assets.srcDir(genThemeAssets)

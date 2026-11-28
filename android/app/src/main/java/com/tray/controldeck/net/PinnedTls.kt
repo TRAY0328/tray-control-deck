@@ -1,8 +1,5 @@
 package com.tray.controldeck.net
 
-import com.tray.controldeck.L10n
-import com.tray.controldeck.R
-
 import com.tray.controldeck.protocol.Crockford
 import okhttp3.OkHttpClient
 import java.security.MessageDigest
@@ -13,6 +10,7 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
+import com.tray.controldeck.protocol.Ui
 
 class HostKeyMismatchException(val expected: String, val actual: String) : CertificateException("HOST_KEY_CHANGED")
 
@@ -34,7 +32,7 @@ class PinnedTrustManager(private val expectedPinB64: String?, private val finger
             if (fingerprintPrefix.length < 20 || fp != Crockford.normalize(fingerprintPrefix)) throw HostKeyMismatchException(fingerprintPrefix, fp)
         } else throw CertificateException("no pin configured")
         // Validity window is not used for trust (self-signed, pinned) but an expired key is reported
-        try { leaf.checkValidity() } catch (e: Exception) { throw CertificateException(L10n.str(R.string.err_cert_expired)) }
+        try { leaf.checkValidity() } catch (e: Exception) { throw CertificateException(Ui.t("host certificate expired — 재페어링 필요")) }
     }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = throw CertificateException("client auth not supported")
