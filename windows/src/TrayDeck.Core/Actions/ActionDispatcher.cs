@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Platform;
+using TrayDeck.Core.Integrations;
 using TrayDeck.Core.Protocol;
 
 namespace TrayDeck.Core.Actions;
@@ -44,6 +45,8 @@ public interface IDeckHostServices
     void NotifyScriptExited(string actionId, int? exitCode, string status);
     string ScreenshotFolder { get; }
     ObsConfig Obs { get; }
+    ObsBridge ObsLink { get; }
+    DiscordBridge Discord { get; }
     /// <summary>Engine setting as text (tokens and endpoints that must stay out of exported profiles).</summary>
     string? Setting(string key);
 }

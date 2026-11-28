@@ -39,6 +39,7 @@ public static class EngineIpc
     {
         var map = new Dictionary<string, IpcServer.Handler>(StringComparer.Ordinal);
         void Reg(string method, IpcServer.Handler handler) => map[method] = handler;
+        void Reg(string method, Func<JsonObject, JsonNode?> syncHandler) => map[method] = p => Task.FromResult(syncHandler(p));
 
         Reg("status.get", _ => new JsonObject
         {

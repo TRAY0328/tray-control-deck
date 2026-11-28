@@ -5,6 +5,7 @@ using TrayDeck.Core.Automation;
 using TrayDeck.Core.Data;
 using TrayDeck.Core.Diagnostics;
 using TrayDeck.Core.I18n;
+using TrayDeck.Core.Integrations;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Network;
 using TrayDeck.Core.Platform;
