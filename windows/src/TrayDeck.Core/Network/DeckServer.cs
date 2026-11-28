@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using TrayDeck.Core.Engine;
 using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Security;
 using TrayDeck.Core.Storage;
