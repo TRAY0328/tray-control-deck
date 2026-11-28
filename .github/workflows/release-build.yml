@@ -133,7 +133,7 @@ jobs:
 
       - name: Build installers (Korean-first and English-first)
         run: |
-          makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
+          New-Item -ItemType Directory -Force dist | Out-Null; makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
           makensis -V2 -DEN_EDITION -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup_EN.exe" installer/setup.nsi
 
       - name: Signing / build report
@@ -356,9 +356,12 @@ jobs:
         run: |
           NOTES=docs/RELEASE_NOTES_EN.md
           [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
+          # ship files only: the merged artifact folder also holds report directories (reports/, test-results/)
+          mapfile -t FILES < <(find dist -maxdepth 1 -type f -print | sort)
+          printf '%s\n' "${FILES[@]}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
+            gh release create "$TAG" "${FILES[@]}" --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
