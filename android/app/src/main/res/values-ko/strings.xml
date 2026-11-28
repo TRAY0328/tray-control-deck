@@ -1,0 +1,90 @@
+<resources>
+    <!-- Korean. The default (values/) is English, so a missing entry here falls back to English
+         rather than to a blank label. -->
+    <string name="app_name">TRAY Control Deck</string>
+
+    <string name="qr_hint">PC Studio의 QR 코드를 사각형 안에 맞춰 주세요</string>
+    <string name="qr_cancel">취소</string>
+
+    <string name="link_unpaired">페어링 필요</string>
+    <string name="link_discovering">PC 찾는 중</string>
+    <string name="link_connecting">연결 중</string>
+    <string name="link_authenticating">인증 중</string>
+    <string name="link_syncing">동기화 중</string>
+    <string name="link_online">연결됨</string>
+    <string name="link_degraded">연결 불안정</string>
+    <string name="link_reconnecting">재연결 중</string>
+    <string name="link_offline">오프라인</string>
+    <string name="link_revoked">연결 해제됨</string>
+    <string name="link_version_mismatch">버전 불일치</string>
+    <string name="link_permission_denied">권한 필요</string>
+    <string name="link_host_key_changed">보안 키 변경됨</string>
+
+    <string name="err_auth_required">인증이 필요합니다. 다시 페어링해 주세요.</string>
+    <string name="err_pairing_expired">QR 코드가 만료되었습니다. PC에서 새 QR을 만들어 주세요.</string>
+    <string name="err_pairing_reused">이미 사용된 QR 코드입니다. 새 QR을 만들어 주세요.</string>
+    <string name="err_pairing_invalid">올바르지 않은 페어링 정보입니다.</string>
+    <string name="err_pairing_denied">PC에서 연결을 거절했습니다.</string>
+    <string name="err_device_revoked">PC에서 이 기기의 연결이 해제되었습니다. 다시 페어링해 주세요.</string>
+    <string name="err_host_key_changed">PC 보안 키가 저장된 값과 다릅니다. 의도한 변경이 아니면 연결하지 마세요.</string>
+    <string name="err_network_unreachable">PC에 연결할 수 없습니다. 같은 Wi-Fi/LAN, PC 엔진 실행, 방화벽(개인 네트워크)을 확인해 주세요.</string>
+    <string name="err_discovery_blocked">네트워크에서 PC를 찾지 못했습니다. AP 격리/게스트 Wi-Fi 여부를 확인해 주세요.</string>
+    <string name="err_version_mismatch">PC와 태블릿 앱 버전이 호환되지 않습니다. 두 프로그램을 업데이트해 주세요.</string>
+    <string name="err_revision_stale">PC에서 조작대가 변경되었습니다. 최신 화면을 동기화한 뒤 다시 눌러 주세요.</string>
+    <string name="err_rate_limited">요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="err_session_locked">PC가 잠겨 있어 입력 명령을 실행할 수 없습니다.</string>
+    <string name="err_asset_hash_mismatch">전송된 파일이 손상되었습니다.</string>
+    <string name="err_disk_full">태블릿 저장 공간이 부족합니다.</string>
+    <string name="err_sync_failed">동기화에 실패했습니다. 이전 조작대를 유지합니다.</string>
+    <string name="err_media_decoder_unsupported">이 기기에서 재생할 수 없는 영상 형식입니다.</string>
+    <string name="err_wol_unconfirmed">PC 켜짐을 확인하지 못했습니다. BIOS/NIC Wake-on-LAN 설정을 확인해 주세요.</string>
+    <string name="err_remote_paused">PC에서 원격 조작이 일시 중지되었습니다.</string>
+    <string name="err_confirmation_required">확인이 필요한 동작입니다.</string>
+    <string name="err_offline">PC와 연결되어 있지 않아 실행하지 않았습니다.</string>
+    <string name="err_not_a_qr">TRAY Control Deck QR 코드가 아닙니다</string>
+    <string name="err_unknown">알 수 없는 오류</string>
+    <string name="err_mac_format">MAC 주소 형식 오류</string>
+    <string name="err_cert_expired">host certificate expired — 재페어링 필요</string>
+
+    <string name="pair_connecting">%1$s 에 연결 중…</string>
+    <string name="pair_approve">PC 화면에서 \'%1$s\' 연결 요청을 승인해 주세요</string>
+    <string name="pair_timeout">승인 대기 시간이 초과되었습니다</string>
+    <string name="pair_no_token">토큰 없음</string>
+    <string name="pair_fingerprint_mismatch">보안 지문이 일치하지 않습니다</string>
+    <string name="auth_read_failed">저장된 인증 정보를 읽을 수 없습니다 (Keystore)</string>
+    <string name="run_disconnected">연결이 끊겨 결과를 확인하지 못했습니다. 자동으로 다시 실행하지 않습니다.</string>
+    <string name="run_no_response">응답이 없어 결과를 확인하지 못했습니다</string>
+    <string name="sync_profile">구성 받는 중</string>
+    <string name="sync_files">파일 받는 중</string>
+    <string name="sync_need_space">필요 %1$dMiB, 여유 %2$dMiB</string>
+    <string name="confirm_default">계속할까요?</string>
+    <string name="wol_no_info">PC의 Wake-on-LAN 정보가 없습니다. PC가 켜진 상태에서 한 번 연결해 주세요.</string>
+    <string name="wol_sent">매직 패킷 전송 완료 (%1$s) — 부팅 확인 대기 중</string>
+
+    <string name="info_protocol">%1$s · 프로토콜 v1</string>
+    <string name="info_display">%1$d×%2$d · %3$ddpi · %4$sHz (시스템 보고값)</string>
+    <string name="info_cache">%1$d MiB 사용 · 여유 %2$d MiB</string>
+
+    <string name="diag_tablet_network">1. 태블릿 네트워크</string>
+    <string name="diag_no_wifi">✕ Wi‑Fi 주소 없음 — Wi‑Fi에 연결해 주세요</string>
+    <string name="diag_pairing">2. 페어링</string>
+    <string name="diag_not_paired">✕ 페어링된 PC 없음</string>
+    <string name="diag_addresses">2. PC 주소 후보</string>
+    <string name="diag_same_lan">3. 같은 LAN</string>
+    <string name="diag_same_subnet">✓ 같은 서브넷(/24 기준)</string>
+    <string name="diag_other_subnet">△ 서브넷이 다릅니다 — 게스트 Wi‑Fi/다른 공유기일 수 있음</string>
+    <string name="diag_tcp">4. TCP %1$s:%2$d</string>
+    <string name="diag_tcp_open">✓ 열림 (%1$s ms)</string>
+    <string name="diag_tcp_closed">✕ %1$s — PC 엔진 실행, Windows 방화벽(개인 네트워크 허용), AP 격리 확인</string>
+    <string name="diag_mdns">5. mDNS 검색</string>
+    <string name="diag_mdns_missing">✕ 찾지 못함 (멀티캐스트 차단/AP 격리 가능)</string>
+    <string name="diag_mdns_found">✓ 발견: %1$s — 자동으로 새 주소를 사용합니다</string>
+    <string name="diag_tls">5. TLS 키 확인</string>
+    <string name="diag_tls_ok">✓ 저장된 PC 보안 키와 일치</string>
+    <string name="diag_tls_bad_http">✕ HTTP %1$d</string>
+    <string name="diag_tls_mismatch">✕ PC 보안 키가 다릅니다 — 재페어링 필요 (경고를 무시하지 마세요)</string>
+    <string name="diag_auth">6. 인증/세션</string>
+    <string name="diag_rtt">RTT</string>
+    <string name="diag_rtt_value">median %1$s ms · p95 %2$s ms (%3$d 샘플, 응용 계층 ping)</string>
+    <string name="diag_rtt_none">측정 없음</string>
+</resources>
