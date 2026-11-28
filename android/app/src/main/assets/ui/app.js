@@ -1816,7 +1816,13 @@ function firstRunLanguage() {
   list.style.cssText = 'display:grid;gap:10px;margin-top:6px';
   for (const l of ['ko', 'en', 'ja', 'zh-CN']) {
     const b = h('button', 'btn' + (l === lang ? ' primary' : ''), langName(l));
-    b.onclick = () => setLang(l);
+    b.onclick = () => {
+      try { localStorage.setItem('tray.deck.lang', l); } catch {}
+      try { call('setPref', 'lang', l); } catch {}
+      ov.remove();
+      if (l === lang) { bootAfterLanguage(); return; }
+      setLang(l);
+    };
     list.append(b);
   }
   box.append(list); ov.append(box); document.body.append(ov);
@@ -1825,6 +1831,10 @@ function firstRunLanguage() {
 
 function boot() {
   if (firstRunLanguage()) return; // the reload after a pick starts the app normally
+  bootAfterLanguage();
+}
+
+function bootAfterLanguage() {
   const init = call('ready');
   S.version = init?.version || '';
   S.bundle = init?.bundle || null;
