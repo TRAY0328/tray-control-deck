@@ -23,6 +23,7 @@ KOTLIN_SOURCES = [
     'android/app/src/main/java/com/tray/controldeck/web/WebDeck.kt',
     'android/app/src/main/java/com/tray/controldeck/protocol/Protocol.kt',
     'android/app/src/main/java/com/tray/controldeck/net/PinnedTls.kt',
+    'android/app/src/main/java/com/tray/controldeck/net/InstallReceiver.kt',
 ]
 I18N = os.path.join(ROOT, 'i18n')
 OUT = {

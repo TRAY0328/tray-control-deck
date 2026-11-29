@@ -44,7 +44,14 @@ public static class Ui
         var g = new Grid { Margin = new Thickness(0, 0, 0, 2) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(labelWidth) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
-        var l = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Foreground = B("TextDim"), Margin = new Thickness(0, 0, 8, 6) };
+        // A label longer than its column used to paint over the input next to it. Trim it instead and keep the full
+        // text in the tooltip so nothing overlaps and nothing is lost.
+        var l = new TextBlock
+        {
+            Text = label, VerticalAlignment = VerticalAlignment.Center, Foreground = B("TextDim"),
+            Margin = new Thickness(0, 0, 8, 6), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap,
+            ToolTip = string.IsNullOrEmpty(label) ? null : label,
+        };
         g.Children.Add(l);
         Grid.SetColumn((FrameworkElement)editor, 1);
         g.Children.Add(editor);

@@ -1200,14 +1200,30 @@ function openPcUpdate() {
     const r = await callAsync('updateFromPc', pc.fileName, pc.sha256);
     if (!r?.ok) { toast(t('deck.update.failed', { error: r?.error || '' }), 'warn'); go.disabled = false; go.style.opacity = 1; return; }
     bar.querySelector('i').style.width = '100%'; bar.querySelector('span').textContent = t('deck.update.verified');
-    const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: pc.fileName || '' }), okText: t('deck.update.install') });
-    if (ok) { const ins = await callAsync('updateInstall', r.path); if (!ins?.ok) toast(t('deck.update.failed', { error: ins?.error || '' }), 'warn'); }
+    const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: pc.fileName || '' }) + '\n' + t('deck.update.installBody'), okText: t('deck.update.install') });
+    if (ok) await startInstall(r.path);
     close();
   };
   box.append(h('p', null, esc(t('deck.update.fromPcBody', { host: S.link.host || 'PC' }))),
     h('dl', 'kv', `<dt>${esc(t('deck.update.latest'))}</dt><dd>${esc(pc.version || '')}</dd><dt>${esc(t('deck.update.file'))}</dt><dd>${esc(pc.fileName || '')}</dd><dt>${esc(t('deck.update.sha'))}</dt><dd class="mono" style="word-break:break-all;font-size:11px">${esc(pc.sha256 || '')}</dd>`),
     bar, h('div', { class: 'row', style: { marginTop: '12px' } }, go));
   close = sheet(t('deck.update.fromPcTitle', { version: pc.version || '' }), box);
+}
+/**
+ * v2.1.1: hands the verified APK to the Android installer. When the OS has not allowed this app to install packages yet,
+ * the app explains the one switch that is needed and opens that exact settings screen instead of failing silently.
+ * After the install the OS closes the app and our MY_PACKAGE_REPLACED receiver opens it again.
+ */
+async function startInstall(path) {
+  const ins = await callAsync('updateInstall', path);
+  if (ins?.ok) { toast(t('deck.update.installing'), 'ok', 6000); return true; }
+  if (ins?.needsPermission) {
+    const go = await dialog({ title: t('deck.update.needPermission'), body: t('deck.update.needPermissionBody'), okText: t('deck.update.openSettings') });
+    if (go) await callAsync('updateInstallSettings');
+    return false;
+  }
+  toast(t('deck.update.failed', { error: ins?.error || '' }), 'warn');
+  return false;
 }
 function openUpdate() {
   const u = S.update; if (!u?.ok) return;
@@ -1230,8 +1246,8 @@ function openUpdate() {
       const r = await callAsync('updateDownload', g.downloadUrl, g.sha256, g.fileName);
       if (!r?.ok) { toast(t('deck.update.failed', { error: r?.error || '' }), 'warn'); go.disabled = false; go.style.opacity = 1; return; }
       bar.querySelector('i').style.width = '100%'; bar.querySelector('span').textContent = t('deck.update.verified');
-      const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: g.fileName || '' }), okText: t('deck.update.install') });
-      if (ok) { const ins = await callAsync('updateInstall', r.path); if (!ins?.ok) toast(t('deck.update.failed', { error: ins?.error || '' }), 'warn'); }
+      const ok = await dialog({ title: t('deck.update.verifiedTitle'), body: t('deck.update.verifiedBody', { name: g.fileName || '' }) + '\n' + t('deck.update.installBody'), okText: t('deck.update.install') });
+      if (ok) await startInstall(r.path);
       close();
     };
     body.append(h('div', { class: 'row', style: { marginTop: '12px', gap: '8px' } }, go,

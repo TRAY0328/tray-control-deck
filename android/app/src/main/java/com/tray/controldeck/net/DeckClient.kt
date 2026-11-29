@@ -627,21 +627,49 @@ class DeckClient(
     }
     fun httpClient(): OkHttpClient? = http
 
-    /** Downloads an APK the connected PC cached for this device (update.offer) with the authenticated, pinned client. */
-    suspend fun fetchPcUpdate(fileName: String, sha256: String): ByteArray = withContext(Dispatchers.IO) {
-        val addr = connectedAddress ?: throw java.io.IOException("not connected")
-        val port = creds.load()?.port ?: throw java.io.IOException("no host")
-        val t = httpToken ?: throw java.io.IOException("no session")
-        val client = http ?: throw java.io.IOException("no client")
-        val req = Request.Builder().url("https://$addr:$port/v1/update/${java.net.URLEncoder.encode(fileName, "UTF-8")}")
-            .header("Authorization", "Bearer $t").build()
-        val bytes = client.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
-            r.body?.bytes() ?: throw java.io.IOException("empty body")
+    /**
+     * Downloads an APK the connected PC cached for this device (update.offer) with the authenticated, pinned client,
+     * streaming straight into [dest] so a large APK never sits in memory and the UI can show a real percentage. The
+     * hash is computed while writing and the file is deleted when it does not match.
+     */
+    suspend fun fetchPcUpdate(fileName: String, sha256: String, dest: java.io.File, onProgress: (Int) -> Unit = {}): JsonObject = withContext(Dispatchers.IO) {
+        try {
+            val addr = connectedAddress ?: throw java.io.IOException("not connected")
+            val port = creds.load()?.port ?: throw java.io.IOException("no host")
+            val t = httpToken ?: throw java.io.IOException("no session")
+            val client = http ?: throw java.io.IOException("no client")
+            val req = Request.Builder().url("https://$addr:$port/v1/update/${java.net.URLEncoder.encode(fileName, "UTF-8")}")
+                .header("Authorization", "Bearer $t").build()
+            dest.parentFile?.mkdirs()
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            var total = 1L
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+                val body = r.body ?: throw java.io.IOException("empty body")
+                total = body.contentLength().takeIf { it > 0 } ?: 1L
+                body.byteStream().use { input ->
+                    dest.outputStream().use { out ->
+                        val buf = ByteArray(1 shl 16)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            md.update(buf, 0, n); out.write(buf, 0, n); done += n
+                            onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
+                        }
+                    }
+                }
+            }
+            val hash = md.digest().joinToString("") { "%02x".format(it) }
+            if (!hash.equals(sha256, true)) {
+                runCatching { dest.delete() }
+                return@withContext jsonOf("ok" to false, "error" to "SHA-256 mismatch", "sha256" to hash, "expected" to sha256)
+            }
+            jsonOf("ok" to true, "path" to dest.absolutePath, "bytes" to done, "sha256" to hash, "verified" to true, "fileName" to dest.name)
+        } catch (e: Exception) {
+            runCatching { dest.delete() }
+            jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName))
         }
-        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        if (!hash.equals(sha256, true)) throw java.io.IOException("SHA-256 mismatch")
-        bytes
     }
 
     // ───────────── v2.0.0 live surfaces ─────────────

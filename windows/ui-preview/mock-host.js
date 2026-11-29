@@ -65,6 +65,22 @@
     'update.cache': () => [{ platform: 'Windows', edition: 'ko', version: '1.5.0', fileName: 'TRAY_Control_Deck_Setup.exe', size: 66110000, exists: true, at: new Date().toISOString() }, { platform: 'Android', edition: 'ko', version: '1.5.0', fileName: 'TRAY_Control_Deck_Tablet.apk', size: 3340000, exists: true, at: new Date().toISOString() }, { platform: 'Android', edition: 'ko', version: '1.5.0', fileName: 'TRAY_Control_Deck_Phone.apk', size: 3340000, exists: true, at: new Date().toISOString() }],
     'integrations.status': () => ({ obs: { enabled: true, connected: true, streaming: false, recording: true, micMuted: false, scene: tr('게임 화면', 'Game screen'), micInput: 'Mic/Aux', recordSec: 128, error: null }, discord: { enabled: true, connected: true, muted: false, deafened: false, user: 'tray', error: null }, media: { appId: 'Spotify', title: tr('야간 비행', 'Night Flight'), artist: 'TRAY', album: '', status: 'Playing' } }),
     'theme.audioStatus': () => ({ live: true, themeAudio: true, throttleMs: 33 }), 'theme.audioWatch': () => true,
+    // v2.1.1 self build (preview values: nothing is compiled or installed by the mock)
+    'selfbuild.status': () => ({ stage: 'ready', percent: 100, error: null, running: false, nativeVersion: '2.1.0',
+      sourceZip: 'C:\\Users\\tray\\AppData\\Local\\TRAY Control Deck\\downloads\\tray-control-deck-source.zip',
+      projectRoot: 'C:\\Users\\tray\\AppData\\Local\\TRAY Control Deck\\selfbuild\\src\\tray-control-deck-main',
+      swapScript: 'C:\\Users\\tray\\AppData\\Local\\Temp\\TRAYControlDeck-selfupdate.cmd', restartPending: true,
+      artifacts: [{ name: 'TRAY_Control_Deck_Tablet.apk', bytes: 3640000 }, { name: 'TRAY_Control_Deck_Phone.apk', bytes: 3641000 }],
+      tools: { dotnet: { present: true, version: '10.0.404', path: 'C:\\Program Files\\dotnet\\dotnet.exe' }, java: { present: true, version: '17.0.11', path: 'C:\\Program Files\\Eclipse Adoptium\\jdk-17\\bin\\java.exe' },
+        androidSdk: { present: false, version: null, path: null, detail: 'ANDROID_HOME not set' }, gradleWrapper: true, canBuildWindows: true, canBuildAndroid: false, missing: ['android-sdk'] },
+      last: null }),
+    'selfbuild.probe': () => ({ ok: true, tools: { dotnet: { present: true, version: '10.0.404' }, java: { present: true, version: '17.0.11' }, androidSdk: { present: false }, gradleWrapper: true, missing: ['android-sdk'] } }),
+    'selfbuild.tools': () => ({ ok: true, installed: [], errors: [], tools: { dotnet: { present: true, version: '10.0.404' }, java: { present: true, version: '17.0.11' }, androidSdk: { present: true, version: 'android-35' }, gradleWrapper: true, missing: [] } }),
+    'selfbuild.run': () => ({ ok: true, stage: 'ready', seconds: 182.4, restartPending: true, offeredDevices: 1 }),
+    'selfbuild.cancel': () => true, 'selfbuild.restart': () => ({ ok: true, script: 'preview.cmd', exiting: true }), 'selfbuild.apkPublish': () => ({ ok: true, published: [] }),
+    'bundle.status': () => ({ nativeVersion: '2.1.0', activeVersion: '2.1.0', previousVersion: '2.0.0', attempts: 0, healthy: true, files: 89, minNativeVersion: '2.0.0', root: status.dataRoot, installed: [{ version: '2.1.0', bytes: 862514, active: true }, { version: '2.0.0', bytes: 793384, active: false }] }),
+    'bundle.check': () => ({ ok: true, native: '2.1.0', version: '2.1.0', available: false, requiresNativeUpdate: false, fileName: 'tray-deck-web-bundle-2.1.0.zip', size: 862514, state: {} }),
+    'bundle.apply': () => ({ ok: true, version: '2.1.0' }), 'bundle.rollback': () => ({ ok: true }), 'settings.set': () => true,
   };
   const handlers = new Set();
   const reply = m => setTimeout(() => handlers.forEach(fn => fn({ data: m })), 5);

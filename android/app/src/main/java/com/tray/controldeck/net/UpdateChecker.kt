@@ -129,19 +129,42 @@ object UpdateChecker {
         }
     }
 
-    /** Hands a verified APK to the Android installer. The user still confirms the install dialog. */
+    /**
+     * v2.1.1: Android only lets an app hand an APK to the installer when the user allowed "install unknown apps" for
+     * it. That is a per-app switch the app cannot grant itself, so the check happens before the intent and the settings
+     * screen is one call away.
+     */
+    fun canInstall(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+
+    /** Opens the OS screen where this app may be allowed to install packages. */
+    fun openInstallSettings(ctx: Context): JsonObject = try {
+        val i = if (Build.VERSION.SDK_INT >= 26)
+            Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+        else Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        jsonOf("ok" to true, "opened" to true)
+    } catch (e: Exception) { jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)) }
+
+    /** Hands a verified APK to the Android installer. The user still confirms the install dialog (OS policy). */
     fun install(ctx: Context, path: String): JsonObject {
         val f = File(path)
         if (!f.exists()) return jsonOf("ok" to false, "error" to "file not found")
         if (!f.name.endsWith(".apk", true)) return jsonOf("ok" to false, "error" to "not an APK")
+        if (!canInstall(ctx)) return jsonOf("ok" to false, "error" to "install permission not granted", "needsPermission" to true, "path" to path)
         return try {
             val uri: Uri = FileProvider.getUriForFile(ctx, "${BuildConfig.APPLICATION_ID}.fileprovider", f)
+            // ACTION_INSTALL_PACKAGE carries the package archive hint on older devices; ACTION_VIEW with the APK MIME
+            // type is the form every current Android accepts. Both open the standard installer sheet.
             val i = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                putExtra("android.intent.extra.RETURN_RESULT", true)
             }
             ctx.startActivity(i)
-            jsonOf("ok" to true, "started" to true, "sdk" to Build.VERSION.SDK_INT)
+            jsonOf("ok" to true, "started" to true, "sdk" to Build.VERSION.SDK_INT, "restartsAfterInstall" to true)
         } catch (e: Exception) { jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)) }
     }
 }

@@ -14,7 +14,12 @@ v1.7.0의 12가지 덱 기능(Adaptive FX · 자동 프로필 · 타자 기록 �
 |---|---|---|
 | Windows 설치 프로그램 | `dist/TRAY_Control_Deck_Setup.exe` | v1.6.0 빌드는 CI(`release-build.yml`)에서 생성 |
 | Android APK | `dist/TRAY_Control_Deck_{Tablet,Tablet_EN,Phone,Phone_EN}.apk` | v1.6.0 빌드는 CI에서 생성 |
-| OTA 웹 번들 | `dist/tray-deck-web-bundle-2.1.0.zip` | 89개 파일 · `7177dd567f7174718a84600e735609fcdbb58de89eda2b98ce7e0d2f3ced3c7c` · `minNativeVersion 2.0.0` |
+| OTA 웹 번들 | `dist/tray-deck-web-bundle-2.1.0.zip` | 89개 파일 · 878,348 B · `aba0189480944e8356fd6faa550aaaefb09eb430f29c240ce269daf22ee10950` · `minNativeVersion 2.0.0` |
+
+PC는 자기 소스를 받아 직접 빌드할 수 있습니다: Studio › 설정 › **PC 소스 자동 빌드**(`SelfBuildUpdater`).
+소스 ZIP을 받아 `dotnet publish`로 컴파일하고, `%TEMP%`의 교체 스크립트가 앱을 바꾼 뒤 Studio를 다시 엽니다.
+같은 빌드에서 `gradlew assembleTabletRelease/PhoneRelease`로 APK도 만들어 연결된 기기에 바로 보낼 수 있고,
+기기는 PC에서 받아 설치한 뒤 자동으로 다시 시작합니다(설치 확인 창 한 번은 Android 정책).
 
 이 작업 환경에는 JDK·Android SDK·NSIS가 없어 APK/Setup을 실제로 빌드하지 않았습니다(정직하게 구분).
 v2.1.0 소스의 Android `versionCode`는 **12**(1.7.0의 9보다 높음)이며, 네이티브 설치 파일은 CI에서만 만들어집니다. v1.5.0의 이전 빌드 파일과

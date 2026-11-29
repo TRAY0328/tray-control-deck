@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2.1.0 — 2026-11-29 (수정 2: OTA 파일 잠금·PC 자체 빌드·APK 자동 적용)
+
+**"2.1.0 번들을 내려받으면 `실패: The process cannot access the file because it is being used by another process.`"를
+고치고, 이제 PC가 자기 소스를 받아 직접 빌드해 교체·재시작하며, 그렇게 만든 APK를 폰이 받으면 설치 뒤 앱이 스스로
+다시 열립니다.**
+
+- **OTA 다운로드 파일 잠금 수정(최우선 버그)**: `BundleManager.DownloadAsync`가 `.part` 파일을 연 `FileStream`을
+  닫기 전에 `File.Move`를 호출해, Windows가 "다른 프로세스가 파일을 사용 중"으로 거부했습니다. 쓰기를
+  `CopyHashedAsync`로 분리해 **핸들을 닫은 뒤에만 이름을 바꾸도록** 순서를 고정했고, 백신·인덱서가 방금 만든 파일을
+  잠깐 잡는 경우까지 `MoveFileWithRetry`(6회, 120ms)로 넘깁니다. 폴더 교체(`Stage`)도 같은 재시도를 씁니다.
+  회귀 테스트: `BundleDownloadLockTests` (열린 핸들 확인 — Linux `/proc/self/fd`, Windows `FileShare.None` —,
+  재적용, 해시 불일치, 기존 파일 덮어쓰기).
+- **PC 자체 소스 빌드 + 재시작** (`Update/SelfBuildUpdater`): GitHub 소스 ZIP(또는 `/api/version`의
+  `sourceArchiveUrl`)을 `downloads/`에 스트리밍 저장(핸들 닫고 이동) → `..` 경로 탈출·심볼릭 링크·크기 한도를
+  거부하는 안전 압축 해제 → `.NET SDK`/JDK/Android SDK 자동 감지(`dotnet --list-sdks`, `java -version`,
+  `ANDROID_HOME`·`%LocalAppData%\Android\Sdk`) → `dotnet publish -c Release`(엔진·Studio·센서 도우미, 개발 스크립트와
+  동일) → `%TEMP%`에 교체 스크립트 생성(실행 PID 종료 대기 → 엔진/Studio 종료 → robocopy `/E`(도구·문서 보존)로
+  설치 폴더 덮어쓰기 → Studio 재시작 → 자기 삭제).
+- **빌드 도구 자동 설치**: 빠진 도구만 골라 `winget install --accept-source-agreements --accept-package-agreements -e
+  --id Microsoft.DotNet.SDK.10`(없으면 SDK.9) · `EclipseAdoptium.Temurin.17.JDK`, Android는 command-line tools ZIP +
+  `sdkmanager --licenses` 자동 동의 + `platform-tools`/`platforms;android-35`/`build-tools;35.0.0` 설치. 모든 줄이
+  Studio 카드의 로그창에 실시간으로 흐릅니다(관리자 권한이 필요하면 OS의 UAC 확인 창이 한 번 뜹니다).
+- **Android APK 동시 빌드·기기 전달**: 같은 소스에서 `gradlew assembleTabletRelease/PhoneRelease`를 실행해 APK를
+  `updates/`에 두고 SHA-256을 기록한 뒤, 연결된 기기에 `update.offer`를 푸시합니다. 기기는 PC에서 스트리밍으로
+  내려받아(진행률 표시) 해시를 확인하고 설치합니다.
+- **폰 앱: 설치 권한 안내 + 설치 후 자동 재시작**: `canRequestPackageInstalls()`를 먼저 확인하고, 막혀 있으면 그
+  설정 화면을 바로 엽니다. `MY_PACKAGE_REPLACED` 리시버가 설치 직후 앱을 다시 열고(Android 10+의 백그라운드 실행
+  제한에 걸리면 알림으로 대신 안내), APK 설치는 OS가 한 번 확인하는 정책임을 화면에 명시했습니다.
+- **Studio 업데이트 센터 UI**: "PC 소스 자동 빌드" 카드(도구 칩·진행률·실시간 로그·APK 함께 빌드 토글·지금 교체하고
+  재시작)를 4개 언어로 추가했습니다.
+- **설치기(NSIS) 수정**: `ManifestSupportedOS all`, 헤더 이미지 원본 크기 유지, 환영/완료 문구를 표준 페이지에 맞게
+  축약, Markdown을 라이선스 페이지로 띄우던 화면 제거, `SMALLDESC`(항목 아래에서 잘리던 설명) 제거,
+  **흰 배경에 흰 글자가 되던 `MUI_BGCOLOR`/`MUI_TEXTCOLOR` 제거**. `scripts/installer-lint.py`가 4개 언어 문자열·
+  파일 참조·구문 균형을 검사합니다.
+- **PC UI 겹침 수정**: CSS 클래스 `.ghost`를 드래그 오버레이와 버튼(`.btn.ghost`)이 함께 써서 **OTA 카드의 "복원"과
+  업데이트 카드의 "릴리스 페이지" 버튼이 흐름에서 빠져 다른 버튼 위에 겹치던 문제**를 `.ghost:not(.btn)`으로 고쳤고,
+  8px 높이 막대 안에 넣어 안 보이던 진행률 캡션을 2행 그리드로 바꿨습니다(Studio·태블릿 공통). WPF `Field`의 라벨은
+  말줄임+툴팁으로 바꿔 입력칸 위로 넘치지 않게 했습니다. `scripts/selfbuild-render-check.py`가 4개 언어·2개 폭에서
+  버튼 겹침/라벨 잘림/카드 밖 넘침을 실제 렌더로 검사합니다.
+- **웹 번들 재빌드**: `tray-deck-web-bundle-2.1.0.zip` — 89개 파일 · 878,348 바이트 ·
+  SHA-256 `aba0189480944e8356fd6faa550aaaefb09eb430f29c240ce269daf22ee10950` (minNative 2.0.0).
+
 ## 2.1.0 — 2026-11-29
 **말로 하고, 휘두르고, 파일까지 — 9가지 새 기능.** 웹 번들은 `tray-deck-web-bundle-2.1.0.zip`
 (89개 파일, `minNativeVersion 2.0.0` — v2.0.0 APK도 그대로 받아 실행되고, 새 브리지가 없는 부분만 안내로 대체됩니다),

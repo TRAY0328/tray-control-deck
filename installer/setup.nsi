@@ -6,6 +6,7 @@
 ; so the installer follows the language the user picks at the very start (MUI_LANGDLL_DISPLAY).
 Unicode true
 ManifestDPIAware true
+ManifestSupportedOS all      ; Windows 10/11 compatibility layer + per-monitor DPI manifest
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 RequestExecutionLevel admin          ; needed for Program Files + firewall rule. The Engine itself always runs non-elevated.
@@ -46,14 +47,14 @@ VIAddVersionKey "LegalCopyright" "TRAY"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "..\assets\icons\installer-side.bmp"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "..\assets\icons\installer-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP_NOSTRETCH
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_ABORTWARNING
-; dark welcome/finish pages that match the side artwork and the HTML Studio
-!define MUI_BGCOLOR "0B0F1A"
-!define MUI_TEXTCOLOR "EEF2FB"
-!define MUI_INSTFILESPAGE_COLORS "C9D3EA 0B0F1A"
+; The MUI colours stay at their defaults on purpose. MUI_BGCOLOR painted the welcome/finish text area dark while the
+; side bitmap is white, so MUI_TEXTCOLOR (near-white) left the text nearly invisible on light Windows themes.
+; Component descriptions stay in the description box at the bottom; SMALLDESC printed them under each item where
+; longer translations were clipped by the list width.
 !define MUI_INSTFILESPAGE_PROGRESSBAR "smooth"
-!define MUI_COMPONENTSPAGE_SMALLDESC
 
 ; ── language strings ───────────────────────────────────────────────────────────
 ; Text is kept short enough for the standard MUI pages in every language.
@@ -62,20 +63,20 @@ LangString S_WELCOME_TITLE ${LANG_ENGLISH}     "Install TRAY Control Deck ${VERS
 LangString S_WELCOME_TITLE ${LANG_JAPANESE}    "TRAY Control Deck ${VERSION} のインストール"
 LangString S_WELCOME_TITLE ${LANG_SIMPCHINESE} "安装 TRAY Control Deck ${VERSION}"
 
-LangString S_WELCOME_TEXT ${LANG_KOREAN}      "Windows PC를 Android 태블릿 스트림덱·실시간 모니터로 조작하는 TRAY Control Deck을 설치합니다.$\r$\n$\r$\n• Control Deck Engine (트레이 상주, 일반 사용자 권한)$\r$\n• Control Deck Studio (HTML 조작대 편집기)$\r$\n$\r$\n외부 서버·회원가입 없이 같은 Wi-Fi/LAN에서 직접 연결합니다. 이 설치 파일은 코드 서명되지 않은 개인용 빌드일 수 있으며, 배포처의 SHA256SUMS.txt로 확인해 주세요."
-LangString S_WELCOME_TEXT ${LANG_ENGLISH}     "Installs TRAY Control Deck, which turns a Windows PC into a wireless stream deck and live monitor for an Android tablet.$\r$\n$\r$\n• Control Deck Engine (runs in the tray, normal user rights)$\r$\n• Control Deck Studio (HTML deck editor)$\r$\n$\r$\nIt connects directly over the same Wi-Fi/LAN with no outside server and no sign-up. This installer may be an unsigned personal build — verify it against the publisher's SHA256SUMS.txt."
-LangString S_WELCOME_TEXT ${LANG_JAPANESE}    "Windows PC を Android タブレットのワイヤレスストリームデッキ・ライブモニターにする TRAY Control Deck をインストールします。$\r$\n$\r$\n• Control Deck Engine（タスクトレイ常駐、通常ユーザー権限）$\r$\n• Control Deck Studio（HTML デッキエディター）$\r$\n$\r$\n外部サーバーも登録も不要で、同じ Wi-Fi/LAN で直接接続します。このインストーラーは署名されていない個人向けビルドの場合があります。配布元の SHA256SUMS.txt で確認してください。"
-LangString S_WELCOME_TEXT ${LANG_SIMPCHINESE} "安装 TRAY Control Deck，把 Windows 电脑变成 Android 平板的无线控制面板与实时监视器。$\r$\n$\r$\n• Control Deck Engine（驻留托盘，普通用户权限）$\r$\n• Control Deck Studio（HTML 面板编辑器）$\r$\n$\r$\n无需外部服务器和注册，在同一 Wi-Fi/局域网内直接连接。此安装包可能是未签名的个人版本 — 请用发布方的 SHA256SUMS.txt 核对。"
+LangString S_WELCOME_TEXT ${LANG_KOREAN}      "Windows PC를 Android 태블릿 스트림덱·실시간 모니터로 만듭니다.$\r$\n$\r$\n• 엔진(트레이) + Studio 편집기$\r$\n• 같은 Wi-Fi에서 직접 연결, 외부 서버 없음$\r$\n$\r$\n설치 파일은 서명되지 않은 개인용 빌드일 수 있습니다. 배포처의 SHA256SUMS.txt로 확인해 주세요."
+LangString S_WELCOME_TEXT ${LANG_ENGLISH}      "Turns a Windows PC into a wireless stream deck and live monitor for an Android tablet.$\r$\n$\r$\n• Engine (tray) + Studio editor$\r$\n• Direct connection on the same Wi-Fi, no outside server$\r$\n$\r$\nThis installer may be an unsigned personal build — verify it against the publisher's SHA256SUMS.txt."
+LangString S_WELCOME_TEXT ${LANG_JAPANESE}      "Windows PC を Android タブレットのワイヤレスストリームデッキ・ライブモニターにします。$\r$\n$\r$\n• エンジン（タスクトレイ）+ Studio エディター$\r$\n• 同じ Wi-Fi で直接接続、外部サーバー不要$\r$\n$\r$\n署名されていない個人向けビルドの場合があります。配布元の SHA256SUMS.txt で確認してください。"
+LangString S_WELCOME_TEXT ${LANG_SIMPCHINESE}      "把 Windows 电脑变成 Android 平板的无线控制面板与实时监视器。$\r$\n$\r$\n• 引擎（托盘）+ Studio 编辑器$\r$\n• 在同一 Wi-Fi 内直接连接，无需外部服务器$\r$\n$\r$\n此安装包可能是未签名的个人版本 — 请用发布方的 SHA256SUMS.txt 核对。"
 
 LangString S_FINISH_TITLE ${LANG_KOREAN}      "설치가 완료되었습니다"
 LangString S_FINISH_TITLE ${LANG_ENGLISH}     "Installation complete"
 LangString S_FINISH_TITLE ${LANG_JAPANESE}    "インストールが完了しました"
 LangString S_FINISH_TITLE ${LANG_SIMPCHINESE} "安装完成"
 
-LangString S_FINISH_TEXT ${LANG_KOREAN}      "태블릿에 TRAY Control Deck 앱(APK)을 설치한 뒤, Studio의 '연결 · 기기'에서 QR 코드로 한 번만 연결하면 다음부터 자동으로 이어집니다.$\r$\n$\r$\nStudio 화면은 Windows에 기본 포함된 WebView2로 표시되며, WebView2가 없는 PC에서는 기존(클래식) 화면으로 자동 실행됩니다."
-LangString S_FINISH_TEXT ${LANG_ENGLISH}     "Install the TRAY Control Deck app (APK) on the tablet, then pair once with a QR code from Connect · devices in Studio — after that it connects automatically.$\r$\n$\r$\nStudio is drawn with WebView2, which ships with Windows; on a PC without it the classic screen opens instead."
-LangString S_FINISH_TEXT ${LANG_JAPANESE}    "タブレットに TRAY Control Deck アプリ（APK）をインストールし、Studio の「接続 · デバイス」で QR コードを使って一度だけペアリングすれば、以後は自動で接続します。$\r$\n$\r$\nStudio の画面は Windows に含まれる WebView2 で表示され、WebView2 がない PC では従来（クラシック）画面で起動します。"
-LangString S_FINISH_TEXT ${LANG_SIMPCHINESE} "在平板安装 TRAY Control Deck 应用（APK），再用 Studio 的「连接 · 设备」扫描 QR 码配对一次，之后会自动连接。$\r$\n$\r$\nStudio 使用 Windows 自带的 WebView2 显示；没有 WebView2 的电脑会自动使用经典界面。"
+LangString S_FINISH_TEXT ${LANG_KOREAN}      "태블릿·폰에 TRAY Control Deck 앱(APK)을 설치하고, Studio의 연결 화면에서 QR로 한 번만 페어링하면 이후에는 자동으로 연결됩니다.$\r$\n$\r$\nStudio는 Windows에 기본 포함된 WebView2로 표시되며, 없으면 클래식 화면으로 열립니다."
+LangString S_FINISH_TEXT ${LANG_ENGLISH}      "Install the TRAY Control Deck app (APK) on the tablet or phone, then pair once with a QR code from Studio › Connect. After that it connects automatically.$\r$\n$\r$\nStudio is drawn with WebView2 (included with Windows); without it the classic screen opens."
+LangString S_FINISH_TEXT ${LANG_JAPANESE}      "タブレット・スマートフォンに TRAY Control Deck アプリ（APK）をインストールし、Studio の接続画面で QR コードにより一度だけペアリングすれば、以後は自動で接続します。$\r$\n$\r$\nStudio は Windows 標準の WebView2 で表示され、ない場合はクラシック画面で開きます。"
+LangString S_FINISH_TEXT ${LANG_SIMPCHINESE}      "在平板或手机安装 TRAY Control Deck 应用（APK），然后在 Studio 的连接页面用 QR 码配对一次，之后会自动连接。$\r$\n$\r$\nStudio 使用 Windows 自带的 WebView2 显示；若没有则使用经典界面。"
 
 LangString S_RUN_STUDIO ${LANG_KOREAN}      "TRAY Control Deck Studio 실행"
 LangString S_RUN_STUDIO ${LANG_ENGLISH}     "Run TRAY Control Deck Studio"
@@ -234,7 +235,6 @@ LangString S_DESC_UN_DATA ${LANG_SIMPCHINESE} "默认保留用户数据。勾选
 !define MUI_LANGDLL_ALLLANGUAGES
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "..\LICENSES\THIRD_PARTY_NOTICES.md"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES

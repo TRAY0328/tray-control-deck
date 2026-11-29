@@ -418,9 +418,11 @@ html.phone .dots { bottom: 10px; }
 .updbar .ub-tx b{font-size:14px}
 .updbar .ub-tx small{color:var(--dim);font-size:11px}
 .updbar .btn.sm{padding:6px 10px;font-size:12px}
-.uprog{position:relative;height:8px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden;margin:10px 0 4px}
-.uprog i{display:block;height:100%;width:0;background:var(--accent);transition:width .18s linear}
-.uprog span{font-size:11px;color:var(--dim)}
+/* The bar and its caption are two rows: a caption inside an 8px-tall box is clipped and never readable. */
+.uprog{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:8px auto;gap:5px;height:auto;background:none;overflow:visible;margin:10px 0 4px;min-width:0}
+.uprog::before{content:"";grid-area:1 / 1;border-radius:6px;background:rgba(255,255,255,.12)}
+.uprog i{grid-area:1 / 1;display:block;height:8px;border-radius:6px;width:0;background:var(--accent);transition:width .18s linear}
+.uprog span{grid-area:2 / 1;font-size:11px;color:var(--dim);overflow-wrap:anywhere;line-height:1.35}
 
 /* ══════════════════════════════════════════════════════════════════════════════════════════════
    v1.6.0 — motion, editor, dashboard, OTA centre, preset store, lock gate.

@@ -389,7 +389,9 @@ details.adv[open] { padding-bottom: 10px; }
 .etile.rgb::before { content: ""; position: absolute; inset: -50%; background: conic-gradient(#ff3d6e, #ffb13d, #3dff9c, #3dc8ff, #b13dff, #ff3d6e); animation: spin 4s linear infinite; z-index: -1; }
 .etile.rgb::after { content: ""; position: absolute; inset: 2px; border-radius: inherit; background: var(--tbg); z-index: -1; }
 .etile.rgb { isolation: isolate; background: transparent !important; }
-.ghost { position: absolute; border-radius: 12px; border: 2.5px solid; pointer-events: none; z-index: 9; transition: left .12s, top .12s, width .12s, height .12s; }
+/* The drag overlay and the button modifier shared the class name: every .btn.ghost was pulled out of the flow and
+   landed on top of its neighbour. The overlay rule now skips buttons. */
+.ghost:not(.btn) { position: absolute; border-radius: 12px; border: 2.5px solid; pointer-events: none; z-index: 9; transition: left .12s, top .12s, width .12s, height .12s; }
 .ghost.ok { border-color: #37d58a; background: rgba(55,213,138,.14); }
 .ghost.swap { border-color: #f5b23c; background: rgba(245,178,60,.14); }
 .ghost.no { border-color: #ff5a64; background: rgba(255,90,100,.14); }
@@ -620,8 +622,30 @@ details.adv[open] { padding-bottom: 10px; }
 .update-banner .ub-act{display:flex;gap:6px;align-items:center}
 @keyframes ubIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .uinfo .kv{margin-top:4px}
-.uprog{position:relative;height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin:12px 0 6px}
-.uprog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
-.uprog span{position:relative;font-size:12px;color:var(--dim)}
+/* Progress: the bar and its caption are two grid rows. They used to be one 8px-tall box, so the caption was clipped
+   away and the percentage never showed. */
+.uprog{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:8px auto;gap:6px;height:auto;background:none;overflow:visible;margin:12px 0 6px;min-width:0}
+.uprog::before{content:"";grid-area:1 / 1;border-radius:6px;background:var(--line)}
+.uprog i{grid-area:1 / 1;display:block;height:8px;border-radius:6px;width:0;background:var(--accent);transition:width .2s linear}
+.uprog span{grid-area:2 / 1;font-size:12px;color:var(--dim);overflow-wrap:anywhere;line-height:1.35}
 #updateDlg{min-width:min(560px,70vw)}
 @media (max-width:900px){.update-banner{grid-template-columns:auto 1fr;row-gap:8px}.update-banner .ub-act{grid-column:1 / -1;justify-content:flex-end}}
+
+/* ── v2.1.1 PC self build card ─────────────────────────────────────────────── */
+.btn > span{overflow:hidden;text-overflow:ellipsis}
+.btn.wrap{height:auto !important;min-height:36px;max-width:100%;padding:8px 16px;white-space:normal;line-height:1.35;text-align:center;overflow:visible}
+.btn.wrap > span{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
+.btn.sm.wrap{min-height:32px;padding:7px 12px}
+.sb-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sb-tool{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);
+  background:var(--panel2);font-size:12px;color:var(--dim);min-width:0}
+.sb-tool b{color:var(--text);font-weight:600}
+.sb-tool.ok{border-color:color-mix(in srgb,var(--ok) 45%,var(--line2))}
+.sb-tool.missing{border-color:color-mix(in srgb,var(--warn) 50%,var(--line2));color:var(--warn)}
+.sblog{margin-top:6px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg2);
+  padding:8px 10px;font-family:var(--mono);font-size:11.5px;line-height:1.5}
+.sblog-line{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:1px 0}
+.sblog-line time{color:var(--dim);font-variant-numeric:tabular-nums}
+.sblog-line span{min-width:0;overflow-wrap:anywhere}
+.sblog-line.warn span{color:var(--warn)}
+.sblog-line.error span{color:var(--bad)}

@@ -280,16 +280,17 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
                 r
             }
             "updateInstall" -> async { com.tray.controldeck.net.UpdateChecker.install(app, s(0) ?: "") }
+            "updateCanInstall" -> jsonOf("ok" to true, "allowed" to com.tray.controldeck.net.UpdateChecker.canInstall(app)).toString()
+            "updateInstallSettings" -> async { com.tray.controldeck.net.UpdateChecker.openInstallSettings(app) }
             "updateFromPc" -> async {
                 val name = s(0) ?: return@async jsonOf("ok" to false, "error" to "file name required")
                 val sha = s(1) ?: return@async jsonOf("ok" to false, "error" to "sha256 required")
-                try {
-                    val bytes = client.fetchPcUpdate(name, sha)
-                    val dir = java.io.File(app.getExternalFilesDir(null), "updates").apply { mkdirs() }
-                    val f = java.io.File(dir, "pc-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                    f.writeBytes(bytes)
-                    jsonOf("ok" to true, "path" to f.absolutePath, "bytes" to bytes.size, "sha256" to sha, "verified" to true)
-                } catch (e: Exception) { jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)) }
+                val dir = java.io.File(app.getExternalFilesDir(null), "updates").apply { mkdirs() }
+                val dest = java.io.File(dir, "pc-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                var last = -1
+                client.fetchPcUpdate(name, sha, dest) { pct ->
+                    if (pct != last && pct % 2 == 0) { last = pct; emit("updateProgress", jsonOf("percent" to pct, "fileName" to name, "fromPc" to true)) }
+                }
             }
             "openUrl" -> {
                 val u = s(0) ?: ""

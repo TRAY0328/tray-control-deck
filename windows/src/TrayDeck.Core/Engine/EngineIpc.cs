@@ -273,6 +273,23 @@ public static class EngineIpc
         RegJson("bundle.rollback", p => e.RollbackBundle(p["reason"]?.ToString() ?? "studio"));
         RegJson("bundle.healthy", p => JsonValue.Create(e.Bundle.MarkHealthy(p["version"]?.ToString())));
 
+        // ── v2.1.1 PC self build: download this PC's own source, compile it here, swap and restart
+        RegJson("selfbuild.status", _ => e.SelfBuild.StatusJson());
+        Reg("selfbuild.probe", async p => await e.SelfBuildProbeAsync(p["force"]?.GetValue<bool>() != false, CancellationToken.None));
+        Reg("selfbuild.tools", async p => await e.SelfBuildInstallToolsAsync(p["elevate"]?.GetValue<bool>() != false, CancellationToken.None));
+        Reg("selfbuild.run", async p => await e.SelfBuildRunAsync(new TrayDeck.Core.Update.SelfBuildRequest(
+            p["mode"]?.ToString() ?? "all",
+            p["restart"]?.GetValue<bool>() != false,
+            p["sourceUrl"]?.ToString(),
+            p["installDir"]?.ToString()) { SourceZipPath = p["sourceZipPath"]?.ToString() }, CancellationToken.None));
+        RegJson("selfbuild.cancel", _ => JsonValue.Create(e.SelfBuild.Cancel()));
+        RegJson("selfbuild.restart", _ => e.SelfBuildRestart());
+        RegJson("selfbuild.apkPublish", _ => new JsonObject
+        {
+            ["ok"] = true,
+            ["published"] = new JsonArray(e.PublishBuiltApks().Select(p => (JsonNode)new JsonObject { ["fileName"] = p.FileName, ["sha256"] = p.Sha256, ["bytes"] = p.Size }).ToArray()),
+        });
+
         // ── v1.6.0 live dashboard rows (resolved against the running sensor catalogue)
         RegJson("deck.dashboard", p => e.DashboardJson(p["config"] is JsonObject c ? c.Deserialize<DashboardConfig>(Json.Options) : null, p["windowSec"]?.GetValue<int>()));
 

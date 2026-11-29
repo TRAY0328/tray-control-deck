@@ -2,7 +2,7 @@
 // The page cannot reach the network (CSP connect-src 'none'), so the engine fetches the manifest
 // (GET https://tray-control-deck.pages.dev/api/version), downloads the file and checks its SHA-256.
 // This module only shows what the engine reports back — nothing here invents a version or a hash.
-import { E, S, h, ic, btn, field, toggle, seg, toast, modal, info, ask, bytes, onEngine, t, tn } from './core.js';
+import { E, S, h, ic, btn, field, toggle, seg, toast, modal, info, ask, bytes, dim, host, onEngine, t, tn } from './core.js';
 
 const DISMISS_KEY = 'tray.studio.updateDismissed';
 let last = null;          // UpdateCheckResult from the engine
@@ -64,6 +64,9 @@ export function onProgress(p) {
 export function initUpdate() {
   paintBanner();
   onEngine('update.available', b => { last = b; paintBanner(); });
+  onEngine('selfbuild.log', l => onSelfBuildLog(l));
+  onEngine('selfbuild.state', () => { if (sbPaint) sbPaint(); });
+  onEngine('update.apkReady', b => toast(t('studio.selfbuild.apkDone', { devices: b?.devices ?? 0 }), 'ok', 9000));
   onEngine('update.progress', b => onProgress(b));
   setTimeout(() => checkForUpdate(false), 2500);
 }
@@ -229,6 +232,154 @@ export function bundleCard() {
       for (const b of state.installed) box.append(h('div', { class: 'mono tiny', style: { marginTop: '2px' } }, `v${b.version} · ${bytes(b.bytes || 0)}${b.active ? ' ●' : ''}`));
     }
   };
+  paint();
+  return h('div', null, box);
+}
+
+/**
+ * v2.1.1 "PC self build" card: download this PC's own source, compile it here, swap the files and restart.
+ * The engine does the work (SelfBuildUpdater); this card only reports what it says, line by line, and never claims a
+ * build succeeded unless the engine returned ok.
+ */
+const SB_STAGE_KEY = 'studio.selfbuild.stage.';
+let sbState = null;
+let sbLog = [];
+let sbPaint = null;
+
+export function onSelfBuildLog(line) {
+  if (!line) return;
+  sbLog.push(line);
+  if (sbLog.length > 200) sbLog = sbLog.slice(-200);
+  const box = document.querySelector('#selfBuildLog');
+  if (box) { box.append(logLineEl(line)); box.scrollTop = box.scrollHeight; }
+}
+
+const LOG_KEYS = {
+  start: 'studio.selfbuild.log.start', 'source-url': 'studio.selfbuild.log.source-url', 'source-done': 'studio.selfbuild.log.source-done',
+  extracted: 'studio.selfbuild.log.extracted', probe: 'studio.selfbuild.log.probe',
+  'tool-failed': 'studio.selfbuild.log.tool-failed', 'tool-missing': 'studio.selfbuild.log.tool-missing',
+  'publish-start': 'studio.selfbuild.log.publish-start', 'publish-done': 'studio.selfbuild.log.publish-done',
+  'apk-start': 'studio.selfbuild.log.apk-start', 'apk-done': 'studio.selfbuild.log.apk-done', 'apk-failed': 'studio.selfbuild.log.apk-failed',
+  script: 'studio.selfbuild.log.script', done: 'studio.selfbuild.log.done', error: 'studio.selfbuild.log.error', cancelled: 'studio.selfbuild.log.cancelled',
+};
+
+function logText(line) {
+  const key = LOG_KEYS[line.code || ''] || '';
+  if (!key) return line.message || '';
+  return t(key, { ...(line.data || {}), message: line.message || '' });
+}
+
+function logLineEl(line) {
+  return h('div', { class: 'sblog-line ' + (line.level || 'info') },
+    h('time', null, line.at ? new Date(line.at).toLocaleTimeString() : ''),
+    h('span', null, logText(line)));
+}
+
+export function selfBuildCard() {
+  const box = h('div');
+  const paint = async () => {
+    let status = null;
+    try { status = await E('selfbuild.status'); } catch { }
+    if (status) sbState = status;
+    box.innerHTML = '';
+    const st = status || {};
+    const tools = st.tools || null;
+    const stage = st.stage || 'idle';
+    const stageKey = SB_STAGE_KEY + stage;
+    const stageText = t(stageKey) === stageKey ? stage : t(stageKey);
+
+    const states = h('dl', { class: 'kv' },
+      h('dt', null, t('studio.selfbuild.stageLabel')), h('dd', null, stageText),
+      st.projectRoot ? h('dt', null, t('studio.selfbuild.source')) : null,
+      st.projectRoot ? h('dd', { class: 'mono tiny' }, st.projectRoot) : null,
+      st.artifacts && st.artifacts.length ? h('dt', null, t('studio.selfbuild.artifacts')) : null,
+      st.artifacts && st.artifacts.length ? h('dd', { class: 'mono tiny' }, st.artifacts.map(a => `${a.name} · ${bytes(a.bytes || 0)}`).join(' · ')) : null,
+      st.error ? h('dt', null, '⚠') : null,
+      st.error ? h('dd', { style: { color: 'var(--bad)' } }, st.error) : null);
+    box.append(states);
+
+    if (stage !== 'idle') {
+      const bar = h('i'), label = h('span', null, stageText + ' · ' + (st.percent ?? 0) + '%');
+      bar.style.width = (st.percent ?? 0) + '%';
+      box.append(h('div', { class: 'uprog' }, bar, label));
+    }
+
+    if (tools) {
+      const TOOL_KEYS = { dotnet: 'studio.selfbuild.tool.dotnet', java: 'studio.selfbuild.tool.java', androidSdk: 'studio.selfbuild.tool.androidSdk' };
+      box.append(h('div', { class: 'sb-tools' }, ...Object.keys(TOOL_KEYS).map(k => {
+        const tl = tools[k] || {};
+        return h('span', { class: 'sb-tool ' + (tl.present ? 'ok' : 'missing'), title: tl.detail || '' },
+          h('b', null, t(TOOL_KEYS[k])), tl.present ? (tl.version || t('studio.selfbuild.present')) : t('studio.selfbuild.missing'));
+      })));
+      if (!tools.gradleWrapper) box.append(dim(t('studio.selfbuild.gradleAfterSource')));
+    }
+
+    const row1 = h('div', { class: 'row', style: { marginTop: '10px', gap: '8px' } });
+    row1.append(btn(t('studio.selfbuild.probe'), async () => {
+      const r = await E('selfbuild.probe', { force: true }).catch(e => ({ ok: false, error: e.message }));
+      toast(r?.ok ? t('studio.selfbuild.probed') : t('studio.selfbuild.failed', { error: r?.error || '' }), r?.ok ? 'ok' : 'err');
+      paint();
+    }, { icon: 'refresh', cls: 'sm' }));
+    row1.append(btn(t('studio.selfbuild.installTools'), async () => {
+      if (!await ask(t('studio.selfbuild.installToolsTitle'), t('studio.selfbuild.installHint'), { icon: 'download' })) return;
+      toast(t('studio.selfbuild.installing'), 'info', 5000);
+      const r = await E('selfbuild.tools', { elevate: true }, 1800000).catch(e => ({ ok: false, error: e.message }));
+      toast(r?.ok ? t('studio.selfbuild.toolsInstalled') : t('studio.selfbuild.failed', { error: r?.error || (r?.errors?.[0]?.error ?? '') }), r?.ok ? 'ok' : 'err', 9000);
+      paint();
+    }, { cls: 'sm ghost', icon: 'download' }));
+
+    const mode = { all: true };
+    const modeRow = h('div', { class: 'row', style: { marginTop: '10px', gap: '8px' } },
+      toggle(t('studio.selfbuild.withApk'), mode.all, v => { mode.all = v; }));
+    box.append(modeRow);
+
+    // A source ZIP the user already downloaded (e.g. TRAY_Control_Deck_Source_v2.1.0-selfbuild.zip) can be used as is,
+    // so a PC without GitHub access still builds.
+    const srcZip = { path: '' };
+    const zipRow = h('div', { class: 'row', style: { marginTop: '10px', gap: '8px' } },
+      h('div', { class: 'mono tiny', style: { flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' } }, srcZip.path || t('studio.selfbuild.noZip')),
+      btn(t('studio.selfbuild.pickZip'), async () => {
+        const r = await host('dialog.open', { filter: t('studio.selfbuild.zipFilter') });
+        if (r?.length) { srcZip.path = r[0]; paint(); }
+      }, { cls: 'sm', icon: 'folder' }),
+      srcZip.path ? btn('', () => { srcZip.path = ''; paint(); }, { cls: 'sm icon ghost', icon: 'x', tip: t('studio.selfbuild.clearZip') }) : null);
+    box.append(zipRow);
+
+    const row2 = h('div', { class: 'row', style: { marginTop: '8px', gap: '8px' } });
+    if (st.running) {
+      row2.append(btn(t('studio.selfbuild.cancel'), async () => { await E('selfbuild.cancel').catch(() => null); toast(t('studio.selfbuild.cancelling'), 'info'); paint(); }, { cls: 'sm ghost', icon: 'x' }));
+    } else {
+      row2.append(btn(t('studio.selfbuild.start'), async () => {
+        if (!await ask(t('studio.selfbuild.startTitle'), t('studio.selfbuild.startBody'), { icon: 'hammer' })) return;
+        sbLog = [];
+        const r = await E('selfbuild.run', { mode: mode.all ? 'all' : 'windows', restart: true, sourceZipPath: srcZip.path || null }, 3600000).catch(e => ({ ok: false, error: e.message }));
+        if (r?.ok) {
+          toast(t('studio.selfbuild.done', { seconds: r.seconds ?? 0 }), 'ok', 10000);
+          if (r.restartPending) {
+            const go = await ask(t('studio.selfbuild.restartTitle'), t('studio.selfbuild.restartBody'), { icon: 'refresh' });
+            if (go) await E('selfbuild.restart').catch(e => toast(e.message, 'err'));
+          }
+        } else toast(t('studio.selfbuild.failed', { error: r?.error || '' }), 'err', 12000);
+        paint();
+      }, { cls: 'primary sm wrap', icon: 'hammer' }));
+      row2.append(btn(t('studio.selfbuild.apkOnly'), async () => {
+        const r = await E('selfbuild.run', { mode: 'android', restart: false }, 3600000).catch(e => ({ ok: false, error: e.message }));
+        toast(r?.ok ? t('studio.selfbuild.apkDone', { devices: r.offeredDevices ?? 0 }) : t('studio.selfbuild.failed', { error: r?.error || '' }), r?.ok ? 'ok' : 'err', 10000);
+        paint();
+      }, { cls: 'sm ghost wrap', icon: 'upload' }));
+      if (st.restartPending) row2.append(btn(t('studio.selfbuild.restartNow'), async () => {
+        const r = await E('selfbuild.restart').catch(e => ({ ok: false, error: e.message }));
+        if (!r?.ok) toast(t('studio.selfbuild.failed', { error: r?.error || '' }), 'err');
+      }, { cls: 'sm wrap', icon: 'refresh' }));
+    }
+    box.append(row2);
+    box.append(dim(t('studio.selfbuild.signatureNote')));
+
+    const logBox = h('div', { id: 'selfBuildLog', class: 'sblog' });
+    for (const line of sbLog.slice(-60)) logBox.append(logLineEl(line));
+    box.append(h('div', { class: 'dim small', style: { marginTop: '12px' } }, t('studio.selfbuild.logTitle')), logBox);
+  };
+  sbPaint = () => { if (document.body.contains(box)) paint(); };
   paint();
   return h('div', null, box);
 }

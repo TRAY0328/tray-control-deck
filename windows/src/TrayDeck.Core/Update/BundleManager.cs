@@ -243,7 +243,51 @@ public sealed class BundleManager
         Directory.CreateDirectory(Root);
         var tmp = PointerPath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(p, Protocol.Json.Options), Encoding.UTF8);
-        File.Move(tmp, PointerPath, overwrite: true);
+        MoveFileWithRetry(tmp, PointerPath);
+    }
+
+    /// <summary>
+    /// Windows refuses <see cref="File.Move(string, string)"/> while any handle is open on either file — our own (a
+    /// stream that was not closed yet, the bug fixed in v2.1.1) or somebody else's (the indexer, an anti-virus scan
+    /// that just touched the fresh file). The move is retried a few times with a short back-off so a transient scan does
+    /// not turn into a failed update; the last error is re-thrown when it really is still locked.
+    /// </summary>
+    public static void MoveFileWithRetry(string from, string to, int attempts = 6, int delayMs = 120)
+    {
+        Exception? last = null;
+        for (var i = 0; i < Math.Max(1, attempts); i++)
+        {
+            try
+            {
+                if (File.Exists(to)) File.Delete(to);
+                File.Move(from, to);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                last = ex;
+                if (i + 1 >= attempts) break;
+                Thread.Sleep(delayMs);
+            }
+        }
+        throw last ?? new IOException("could not move " + Path.GetFileName(from));
+    }
+
+    /// <summary>Same retry rule for a finished staging folder (the destination may still be indexed by another process).</summary>
+    public static void MoveDirectoryWithRetry(string from, string to, int attempts = 6, int delayMs = 120)
+    {
+        Exception? last = null;
+        for (var i = 0; i < Math.Max(1, attempts); i++)
+        {
+            try { Directory.Move(from, to); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                last = ex;
+                if (i + 1 >= attempts) break;
+                Thread.Sleep(delayMs);
+            }
+        }
+        throw last ?? new IOException("could not move " + Path.GetFileName(from));
     }
 
     public BundleHealth? ReadHealth()
@@ -381,34 +425,54 @@ public sealed class BundleManager
             var total = resp.Content.Headers.ContentLength ?? offer.Size;
             if (total > MaxBundleBytes) return (null, "bundle is larger than the limit");
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[81920];
-            long done = 0;
-            while (true)
+            string hash;
+            long done;
+            try
             {
-                var n = await src.ReadAsync(buffer, ct);
-                if (n <= 0) break;
-                done += n;
-                if (done > MaxBundleBytes) { await dst.DisposeAsync(); TryDelete(part); return (null, "bundle is larger than the limit"); }
-                sha.AppendData(buffer, 0, n);
-                await dst.WriteAsync(buffer.AsMemory(0, n), ct);
-                if (total > 0) progress?.Report((int)Math.Clamp(done * 100 / total, 0, 100));
+                (hash, done) = await CopyHashedAsync(src, part, MaxBundleBytes, total, progress, ct);
             }
-            await dst.FlushAsync(ct);
-            var hash = Convert.ToHexStringLower(sha.GetHashAndReset());
+            catch (InvalidDataException) { TryDelete(part); return (null, "bundle is larger than the limit"); }
             if (!string.Equals(hash, offer.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 TryDelete(part);
                 return (null, $"SHA-256 mismatch (got {hash[..12]}…, expected {offer.Sha256[..12]}…)");
             }
-            if (File.Exists(final)) File.Delete(final);
-            File.Move(part, final);
+            MoveFileWithRetry(part, final);
             progress?.Report(100);
             return (final, null);
         }
         catch (OperationCanceledException) { TryDelete(part); return (null, "cancelled"); }
         catch (Exception ex) { TryDelete(part); return (null, ex.Message); }
+    }
+
+    /// <summary>
+    /// Copies <paramref name="src"/> into <paramref name="partPath"/> while hashing, and returns only after the write
+    /// handle is closed. Windows refuses to rename a file that any handle still holds (FileShare.None), which is exactly
+    /// how the v2.0.0 OTA failed: the stream was still open when <c>File.Move</c> ran. Keeping the stream inside this
+    /// method makes "closed before the rename" the only possible order. Throws <see cref="InvalidDataException"/> when
+    /// the stream grows past <paramref name="maxBytes"/>.
+    /// </summary>
+    internal static async Task<(string hash, long bytes)> CopyHashedAsync(Stream src, string partPath, long maxBytes, long total,
+        IProgress<int>? progress, CancellationToken ct)
+    {
+        await using var dst = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        long done = 0;
+        while (true)
+        {
+            var n = await src.ReadAsync(buffer, ct);
+            if (n <= 0) break;
+            done += n;
+            if (done > maxBytes) throw new InvalidDataException("stream is larger than the limit");
+            sha.AppendData(buffer, 0, n);
+            await dst.WriteAsync(buffer.AsMemory(0, n), ct);
+            if (total > 0) progress?.Report((int)Math.Clamp(done * 100 / total, 0, 100));
+        }
+        await dst.FlushAsync(ct);
+        var hash = Convert.ToHexStringLower(sha.GetHashAndReset());
+        await dst.DisposeAsync();   // explicit, so the handle is gone even if a caller keeps the scope alive
+        return (hash, done);
     }
 
     /// <summary>Unpacks a verified ZIP into <c>bundles/{version}</c> atomically; a bad file aborts before anything is switched.</summary>
@@ -481,8 +545,8 @@ public sealed class BundleManager
             if (!IsSafeRelativePath(manifest.Version, out var ver) || ver.Contains('/')) { TryDeleteDir(work); return BundleStageResult.Fail("version is not a safe folder name"); }
             var dest = Path.Combine(BundlesDir, ver);
             var old = Path.Combine(BundlesDir, ".old-" + Guid.NewGuid().ToString("N")[..8]);
-            if (Directory.Exists(dest)) Directory.Move(dest, old);
-            Directory.Move(work, dest);
+            if (Directory.Exists(dest)) MoveDirectoryWithRetry(dest, old);
+            MoveDirectoryWithRetry(work, dest);
             if (Directory.Exists(old)) { try { Directory.Delete(old, true); } catch { } }
             return new BundleStageResult(true, manifest.Version, dest, files, bytes, Sha256File(zipPath), null);
         }
@@ -611,5 +675,6 @@ public sealed class BundleManager
     }
 
     private static void TryDelete(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
+
     private static void TryDeleteDir(string path) { try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch { } }
 }

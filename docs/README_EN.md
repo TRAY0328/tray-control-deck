@@ -100,6 +100,16 @@ Check a binding from the tile's second line (action type) or with *▶ Run test*
   an imported profile stay **disabled until you review and enable them**.
 - Data lives in `%LOCALAPPDATA%\TRAY\ControlDeck\` (db, assets, logs, backups). Credentials are protected with Windows DPAPI.
 
+## Build this PC from source (v2.1.0 fix 2)
+
+Studio › Settings › **Build this PC from source** downloads the source, compiles it on this PC, swaps the files and reopens Studio. When only the web UI or themes changed, the **OTA web bundle** above is faster (no restart).
+
+1. **Check tools** shows whether the .NET SDK, JDK 17 and the Android SDK are present. **Install missing tools** runs winget plus the Android command-line tools (one UAC prompt).
+2. **Download source, build and restart** takes a few minutes and then asks whether to swap and restart. Studio and the engine close for a moment while the files are replaced.
+3. **Build the Android APKs too** produces the tablet/phone APKs from the same source and notifies connected devices. The device downloads from the PC, installs, and reopens itself (the one install confirmation dialog is Android policy).
+
+An APK can only replace the installed app when it is signed with the **same key**; Android refuses a different signature.
+
 ## Uninstalling
 - Settings → Apps → TRAY Control Deck → Uninstall. The autostart entry, firewall rules and the sensor helper task are
   removed with it.

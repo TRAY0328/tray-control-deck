@@ -66,6 +66,7 @@ object Ui {
         "보안 키 변경됨" to mapOf("ko" to "보안 키 변경됨", "en" to "Security key changed", "ja" to "セキュリティキー変更", "zh-CN" to "安全密钥已变更"),
         "승인 대기 시간이 초과되었습니다" to mapOf("ko" to "승인 대기 시간이 초과되었습니다", "en" to "Timed out waiting for approval", "ja" to "承認待ちがタイムアウトしました", "zh-CN" to "等待批准超时"),
         "아직 PC의 활성 창을 받지 못했습니다" to mapOf("ko" to "아직 PC의 활성 창을 받지 못했습니다", "en" to "The PC has not reported an active window yet", "ja" to "PC のアクティブウィンドウをまだ受信していません", "zh-CN" to "尚未收到电脑的前台窗口"),
+        "업데이트가 설치되었습니다 — 눌러서 다시 열기" to mapOf("ko" to "업데이트가 설치되었습니다 — 눌러서 다시 열기", "en" to "Update installed — tap to open it again", "ja" to "アップデートをインストールしました — タップして開き直す", "zh-CN" to "更新已安装 — 点击重新打开"),
         "연결 불안정" to mapOf("ko" to "연결 불안정", "en" to "Connection unstable", "ja" to "接続不安定", "zh-CN" to "连接不稳定"),
         "연결 중" to mapOf("ko" to "연결 중", "en" to "Connecting", "ja" to "接続中", "zh-CN" to "正在连接"),
         "연결 해제됨" to mapOf("ko" to "연결 해제됨", "en" to "Unpaired", "ja" to "接続解除", "zh-CN" to "已解除连接"),
