@@ -619,7 +619,7 @@ export async function EditorView(root, scope) {
       catch { json.classList.add('bad'); toast(tr('studio.editor.thisIsNotAValidJSONObject'), 'err'); }
     }, { multi: true });
     box.append(h('details', { class: 'adv' }, h('summary', null, tr('studio.editor.advancedArgumentsJSON')), json));
-    box.append(h('div', { class: 'row', style: { marginTop: '10px', gap: '18px' } }, toggle(tr('studio.home.active'), a.enabled, v => editAction(id, tr('studio.home.active'), x => x.enabled = v)), toggle(tr('studio.editor.confirmBeforeRunning'), a.confirm, v => editAction(id, tr('studio.editor.ok'), x => x.confirm = v))));
+    box.append(h('div', { class: 'row', style: { marginTop: '10px', gap: '18px' } }, toggle(tr('studio.home.active'), a.enabled, v => editAction(id, tr('studio.home.active'), x => { x.enabled = v; if (v) x.requiresReview = false; })), toggle(tr('studio.editor.confirmBeforeRunning'), a.confirm, v => editAction(id, tr('studio.editor.ok'), x => x.confirm = v))));
     return box;
   }
 

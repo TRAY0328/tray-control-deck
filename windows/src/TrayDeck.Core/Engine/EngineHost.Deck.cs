@@ -230,8 +230,12 @@ public sealed partial class EngineHost
     private void HandleDeckRestore(ClientSession s, JsonObject b)
     {
         var requestId = b.GetString("requestId", 64) ?? "";
-        void Reply(bool ok, string? profileId, JsonNode? issues, string? error) =>
-            s.Send(MessageTypes.DeckRestoreResult, new JsonObject { ["requestId"] = requestId, ["ok"] = ok, ["profileId"] = profileId, ["issues"] = issues, ["error"] = error });
+        void Reply(bool ok, string? profileId, JsonNode? issues, string? error, ProfileSanitizeReport? review = null) =>
+            s.Send(MessageTypes.DeckRestoreResult, new JsonObject
+            {
+                ["requestId"] = requestId, ["ok"] = ok, ["profileId"] = profileId, ["issues"] = issues, ["error"] = error,
+                ["review"] = review is { Changed: true } ? review.ToJson(s.Locale) : null,
+            });
         try
         {
             if (b["profile"] is not JsonObject node) { Reply(false, null, null, "profile required"); return; }
@@ -242,6 +246,8 @@ public sealed partial class EngineHost
             p.Revision = 0;
             p.Name = (b.GetString("name", 60) ?? p.Name ?? Loc.T("가져온 조작대"));
             if (p.Name.Length > 60) p.Name = p.Name[..60];
+            // v2.1.1 (GHSA-h4w9-3j3q-g597): a restored deck may not arrive with programs or automation switched on.
+            var restored = ProfileSanitizer.Neutralize(p, _active);
             var missing = new List<string>();
             foreach (var pg in p.Pages)
             {
@@ -259,7 +265,9 @@ public sealed partial class EngineHost
                 return;
             }
             Audit.Add("profile", "DECK_RESTORED_FROM_DEVICE", "info", $"{s.DeviceName}: {p.Name} ({missing.Count} missing assets)");
-            Reply(true, p.ProfileId, new JsonArray(missing.Take(20).Select(x => (JsonNode)JsonValue.Create(x)).ToArray()), null);
+            if (restored.Changed) Audit.Add("security", "DEVICE_RESTORE_SANITIZED", "warning",
+                $"{s.DeviceName}: actions={restored.DisabledActions.Count}, rules={restored.DisabledRules.Count}");
+            Reply(true, p.ProfileId, new JsonArray(missing.Take(20).Select(x => (JsonNode)JsonValue.Create(x)).ToArray()), null, restored);
         }
         catch (Exception ex) { Reply(false, null, null, ex.Message); }
     }
@@ -307,9 +315,21 @@ public sealed partial class EngineHost
                 return;
             }
             incoming.Revision = _active.Revision;
+            // v2.1.1 (GHSA-8275-4jj2-3g5q): a paired device may lay out the deck, not hand this PC a new program to run.
+            // Actions the PC already approved stay as they are; anything new or altered is switched off until reviewed here.
+            var sanitize = ProfileSanitizer.Neutralize(incoming, _active);
             var (ok, revision, issues) = Apply(incoming, b.GetString("note", 120) ?? Loc.T("태블릿에서 편집"));
+            if (sanitize.Changed)
+                Audit.Add("security", ok ? "DEVICE_EDIT_SANITIZED" : "DEVICE_EDIT_SANITIZE_FAILED", "warning",
+                    $"{s.DeviceName}: actions={sanitize.DisabledActions.Count}, rules={sanitize.DisabledRules.Count}, steps={sanitize.DroppedSteps.Count}");
             if (ok) Audit.Add("profile", "PROFILE_EDITED_FROM_DEVICE", "info", $"{s.DeviceName}: r{revision}");
-            Reply(ok, revision, issues);
+            if (sanitize.Changed) s.Send(MessageTypes.ProfileEditResult, new JsonObject
+            {
+                ["requestId"] = requestId, ["ok"] = ok, ["revision"] = revision, ["error"] = null,
+                ["review"] = sanitize.ToJson(s.Locale),
+                ["issues"] = new JsonArray(issues.Take(12).Select(i => (JsonNode)new JsonObject { ["severity"] = i.Severity, ["path"] = i.Path, ["message"] = i.Message }).ToArray()),
+            });
+            else Reply(ok, revision, issues);
         }
         catch (Exception ex)
         {

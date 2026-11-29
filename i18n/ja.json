@@ -251,6 +251,7 @@
   "deck.edit.save": "保存",
   "deck.edit.saved": "保存しました（r{revision}）",
   "deck.edit.saving": "保存中",
+  "deck.edit.reviewed": "安全のため、PC で承認されていない実行アクション {count} 件をオフにしました。PC の Studio で確認してください。",
   "deck.edit.savingBody": "PC で検証してから新しいリビジョンにします。",
   "deck.edit.stale": "PC 側でデッキが変更されました。再読み込みしてからやり直してください。",
   "deck.edit.swipeDown": "下スワイプ",

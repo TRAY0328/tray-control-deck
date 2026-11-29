@@ -1650,6 +1650,8 @@ async function commitEdit() {
     document.documentElement.classList.remove('editing');
     S.profile = d;
     toast(t('deck.edit.saved', { revision: r.revision }));
+    // v2.1.1: a program action the PC had not approved was switched off on purpose — say so instead of hiding it.
+    if (Array.isArray(r.review) && r.review.length) toast(t('deck.edit.reviewed', { count: r.review.length }), 'warn');
     buildDeck();
     return;
   }
@@ -1791,7 +1793,7 @@ async function importDeck() {
   const tiles = (doc.profile.pages || []).reduce((n, p) => n + (p.tiles?.length || 0), 0);
   if (!await dialog({ title: t('deck.backup.confirmTitle'), body: t('deck.backup.confirmBody', { name: doc.profile.name || r.name || '', pages: doc.profile.pages.length, tiles }), okText: t('deck.backup.restore') })) return;
   const res = await callAsync('deckRestore', doc.profile, doc.profile.name || t('deck.backup.imported'));
-  if (res?.ok) { toast(t('deck.backup.restored', { name: doc.profile.name || '' })); if (res.issues?.length) toast(t('deck.backup.missing', { count: res.issues.length }), 'warn'); }
+  if (res?.ok) { toast(t('deck.backup.restored', { name: doc.profile.name || '' })); if (res.issues?.length) toast(t('deck.backup.missing', { count: res.issues.length }), 'warn'); if (res.review?.length) toast(t('deck.edit.reviewed', { count: res.review.length }), 'warn'); }
   else toast(t('deck.backup.failed', { error: res?.error || (res?.issues || []).join(', ') }), 'warn');
 }
 

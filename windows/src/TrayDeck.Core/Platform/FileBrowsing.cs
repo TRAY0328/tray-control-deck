@@ -97,6 +97,73 @@ public static class PathGuard
         return (null, "path is outside the shared folders");
     }
 
+    /// <summary>
+    /// v2.1.1 (GHSA static-file read): resolves a <em>relative</em> request against a fixed root such as the Studio or
+    /// web-deck folder. Unlike <see cref="Resolve"/>, nothing rooted is accepted — no leading slash, drive letter, UNC
+    /// share, device namespace, <c>..</c> segment or URL-encoded escape — and the canonical result must still sit under
+    /// the canonical root after symbolic links are resolved. Used by every static file route.
+    /// </summary>
+    public static (string? path, string? error) ResolveUnderRoot(string? root, string? requested)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return (null, "no root");
+        if (string.IsNullOrWhiteSpace(requested)) return (null, "path required");
+        var raw = requested.Trim();
+        if (raw.Contains('\0')) return (null, "invalid path");
+        // A double-encoded escape (%252e%252e) reaches a route as the literal text "%2e%2e"; a remaining '%' can only
+        // be an escape that survived decoding, so no static path in these bundles may carry one.
+        if (raw.Contains('%')) return (null, "encoded characters are not allowed");
+        if (raw.StartsWith("/", StringComparison.Ordinal) || raw.StartsWith("\\", StringComparison.Ordinal)) return (null, "absolute paths are not allowed");
+        if (raw.Length >= 2 && raw[1] == ':') return (null, "drive paths are not allowed");
+        if (raw.Contains(':')) return (null, "invalid path");
+        var segments = raw.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0) return (null, "path required");
+        foreach (var seg in segments)
+            if (seg is ".." or ".") return (null, "parent traversal is not allowed");
+
+        string canonicalRoot;
+        try { canonicalRoot = Path.GetFullPath(root); } catch (Exception ex) { return (null, "invalid root: " + ex.Message); }
+        var full = canonicalRoot;
+        foreach (var seg in segments) full = Path.Combine(full, seg);
+        try { full = Path.GetFullPath(full); } catch (Exception ex) { return (null, "invalid path: " + ex.Message); }
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!IsUnder(full, canonicalRoot, cmp == StringComparison.OrdinalIgnoreCase)) return (null, "path is outside the folder");
+
+        // A symlink inside the folder may still point anywhere: resolve the real target and check that too.
+        var realRoot = RealPath(canonicalRoot);
+        var real = RealPath(full);
+        if (realRoot is not null && real is not null && !IsUnder(real, realRoot, cmp == StringComparison.OrdinalIgnoreCase))
+            return (null, "path resolves outside the folder");
+        return (full, null);
+    }
+
+    /// <summary>Symbolic links are resolved component by component so a link anywhere in the path counts, not just the last one.</summary>
+    public static string? RealPath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full) ?? "";
+            var current = root;
+            var rest = full[root.Length..];
+            foreach (var part in rest.Split(Separators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+                string? link;
+                try { link = info.LinkTarget; } catch { link = null; }
+                if (string.IsNullOrEmpty(link)) continue;
+                try
+                {
+                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target is not null) current = Path.GetFullPath(target.FullName);
+                }
+                catch { }
+            }
+            return Path.GetFullPath(current);
+        }
+        catch { return null; }
+    }
+
     /// <summary>Human-readable breadcrumb parts for the deck (never the full private path of another user profile).</summary>
     public static IReadOnlyList<(string Name, string Path)> Breadcrumb(string path, string? root)
     {

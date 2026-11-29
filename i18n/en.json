@@ -251,6 +251,7 @@
   "deck.edit.save": "Save",
   "deck.edit.saved": "Saved as r{revision}",
   "deck.edit.saving": "Saving",
+  "deck.edit.reviewed": "For safety, {count} program action(s) the PC has not approved were turned off. Review them in PC Studio.",
   "deck.edit.savingBody": "The PC validates it and makes a new revision.",
   "deck.edit.stale": "The deck changed on the PC. Refresh and try again.",
   "deck.edit.swipeDown": "Swipe down",

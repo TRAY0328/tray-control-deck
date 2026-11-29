@@ -1,3 +1,89 @@
+# TRAY Control Deck v2.1.1 — security release (five advisories)
+
+**A private security audit by `Verba et Acta` reported five issues. All five are fixed in this build, and every fix
+has a regression test. Thank you to `Verba et Acta` for the careful report and for following responsible disclosure;
+we are not publishing an advisory yet.**
+
+Native build: `versionCode 13` / `versionName 2.1.1`. Protocol v1 is unchanged and existing pairings and decks keep
+working without migration.
+
+## 1. Unauthenticated arbitrary file read through `/deck/` and `/studio/` — High
+
+The static-file routes only checked for the literal text `..` before handing the value to `Path.Combine`, so a rooted
+path (`C:\…`, `/etc/passwd`), a UNC share, a URL-encoded escape (`%2e%2e`, `%2f`, `%5c`) or a drive-relative path could
+step outside the served folder — with no authentication at all.
+
+`PathGuard.ResolveUnderRoot(root, relative)` now accepts a **relative** path only: absolute, drive-letter, UNC and
+device namespaces, `..` segments and any surviving `%` escape are refused, then `Path.GetFullPath` must still sit under
+the canonical root (`Path.EndsInDirectorySeparator` guaranteed, `OrdinalIgnoreCase` on Windows). Symbolic links are
+resolved component by component (`PathGuard.RealPath` → `ResolveLinkTarget(true)`), so a link inside the folder that
+points elsewhere is a 404 as well. Every route (`/studio/`, `/studio/{**file}`, `/deck/`, `/deck/{**file}`) goes through
+it, and the 404 never echoes the requested path.
+
+## 2. `/api/studio` had no authentication or CSRF protection (GHSA-fh2c-vcjp-wrmf) — High
+
+Checking only that the peer was loopback left the API open to a cross-site request from a browser (CSRF) and to DNS
+rebinding: either could run programs on the host PC.
+
+- A 32-byte **studio token** is created per engine boot (`StudioGuard.NewToken`, never written to disk). When the engine
+  serves `/studio/` it injects it as `<meta name="tray-studio-token">` (a meta tag, because the CSP blocks inline
+  scripts) and as an `HttpOnly; SameSite=Strict` cookie; the page JS sends `X-Tray-Studio-Token` on every call, and the
+  SSE stream (`EventSource`, which cannot set headers) carries `?t=`.
+- Every request must pass four checks (`StudioGuard.Check`): loopback peer, `Host` header naming this machine and port
+  (a rebound page arrives with its own host name), the token, and — when present — an `Origin`/`Referer` from this
+  machine. Cross-site origins, rebound hosts and missing tokens get 403; a non-JSON body gets 415.
+
+## 3. A paired device could replace the active profile with runnable programs (GHSA-8275-4jj2-3g5q) — High
+
+`profile.edit` committed whatever profile the tablet sent, so a device could add `script.run`, `app.launch`,
+`url.open`, `net.*` or `smarthome.ha` actions — plus automation that fires them — onto the PC.
+
+`ProfileSanitizer` keeps the host-execution actions the PC already approved (matched by type plus a canonical
+fingerprint of their arguments) and switches off anything new or altered: `enabled=false`, `requiresReview=true`.
+Rules the device sends that do not match an approved rule become disabled, `needsReview`, and lose `allowHighRisk`;
+program steps inlined in macros are removed. The reply carries a `review[]` list, which the tablet shows
+(`deck.edit.reviewed`), and pressing such a button on the tablet is refused with `ActionDisabled`.
+
+## 4. Imported decks, backups and presets kept runnable actions and rules enabled (GHSA-h4w9-3j3q-g597) — High
+
+Profile packages (`.traydeck`), deck backups, community presets and the market/share-code path carried host-execution
+actions and automation that arrived switched on.
+
+All four paths now run the same sanitiser: **every** host-execution action in an imported deck arrives off
+(`requiresReview`), every automatic rule arrives `enabled=false` + `needsReview=true`, and inline program steps in
+macros are dropped. Nothing runs automatically until the user reviews it in Studio.
+
+## 5. `smarthome.ha` sent the stored Home Assistant token to any URL in the profile (GHSA-g4vg-5m3q-jh2x) — Moderate
+
+The action sent `Authorization: Bearer <stored token>` to the `baseUrl` written in the profile — which a profile author
+could point at their own server.
+
+A stored token is now usable only when the action's URL matches the `ha.url` configured in Studio exactly on scheme,
+host, port and path prefix (`NetworkActions.SameServer`), and the request always goes to the configured address. The
+token setting key must be `ha.token`. The client does not follow redirects (`AllowAutoRedirect=false`), so a 3xx cannot
+carry the header anywhere else.
+
+## Regression tests
+
+`windows/tests/TrayDeck.Tests/DeckV211SecurityTests.cs` (16 tests) reproduces each attack and proves the refusal:
+twelve path-escape shapes plus a symlink escape over real HTTPS; token/Origin/Host/Referer/Content-Type enforcement and
+the cookie path on `/api/studio`; a device edit that injects a program, alters an approved one and adds automation
+(all off, the approved one untouched, the injected button refused with zero platform calls); `.traydeck`, backup and
+preset imports arriving inert; and Home Assistant with a foreign server (zero bytes), the configured server (token
+arrives), a non-token setting key, and a 302 that is not followed.
+
+Full `dotnet test` suite: **276/276 passing** (260 existing + 16 security). `scripts/i18n-check.py`,
+`scripts/v18-render-check.py` and the Studio UI/Playwright checks still pass.
+
+## Packaging
+
+| File | What it is |
+| --- | --- |
+| `TRAY_Control_Deck_Setup.exe` | Windows installer (engine, Studio, sensor helper) |
+| `TRAY_Control_Deck.apk` | Tablet/phone player, `versionCode 13` |
+| `tray-deck-web-bundle-2.1.1.zip` | OTA UI bundle (89 files, `minNativeVersion 2.1.1`) |
+| `SHA256SUMS.txt` | Hashes of every file above |
+
 # TRAY Control Deck v2.1.0 — voice, air mouse, remote files, OBS, and a PC that builds itself
 
 Your Windows 11 PC becomes a wireless stream deck for a tablet or phone on the same Wi-Fi — no account, no cloud,

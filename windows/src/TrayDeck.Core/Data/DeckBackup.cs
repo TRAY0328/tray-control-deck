@@ -188,6 +188,9 @@ public static class DeckBackup
             p.Ambient.PhotoHashes = kept;
         }
         if (!p.Pages.Any(x => x.PageId == p.HomePageId) && p.Pages.Count > 0) p.HomePageId = p.Pages[0].PageId;
+        // v2.1.1 (GHSA-h4w9-3j3q-g597): a backup file is untrusted input like any other — no host-execution action and
+        // no automatic rule is carried into the draft switched on. The user reviews them in Studio.
+        ProfileSanitizer.SanitizeImport(p);
         return (p, info, null, missing.Distinct().ToList());
     }
 }

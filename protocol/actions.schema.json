@@ -93,6 +93,10 @@
   "countdownSec": {
    "type": "integer",
    "minimum": 0
+  },
+  "requiresReview": {
+   "type": "boolean",
+   "description": "v2.1.1: the action came from a device edit or an imported deck and this PC has not approved it; it stays on the deck but does not run until reviewed in Studio."
   }
  },
  "x-catalog": [

@@ -251,6 +251,7 @@
   "deck.edit.save": "保存",
   "deck.edit.saved": "已保存（r{revision}）",
   "deck.edit.saving": "正在保存",
+  "deck.edit.reviewed": "为安全起见，已关闭 {count} 个 PC 尚未批准的执行动作。请在 PC 的 Studio 中审核。",
   "deck.edit.savingBody": "电脑校验后会生成新的版本。",
   "deck.edit.stale": "电脑上的面板已更改，请刷新后重试。",
   "deck.edit.swipeDown": "下滑",
