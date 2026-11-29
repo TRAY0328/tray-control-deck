@@ -1,0 +1,382 @@
+{
+  "presets": [
+    {
+      "id": "video-edit",
+      "name": "VIDEO EDIT",
+      "author": "TRAY",
+      "category": "video",
+      "names": {
+        "ko": "영상 편집",
+        "en": "VIDEO EDIT",
+        "ja": "動画編集",
+        "zh-CN": "视频剪辑"
+      },
+      "description": "Scrub, cut, split, markers, undo and export keys for a Premiere/DaVinci/Final Cut session.",
+      "descriptions": {
+        "ko": "프리미어·다빈치·파이널컷 편집 단축키와 타임라인, 캡처, 프로젝트 폴더를 한 화면에 모았습니다.",
+        "ja": "Premiere・DaVinci・Final Cut の編集ショートカットとタイムライン、キャプチャ、プロジェクトフォルダを1画面に。",
+        "zh-CN": "把 Premiere、达芬奇、Final Cut 的剪辑快捷键、时间线、截图与项目文件夹集中在一屏。"
+      },
+      "tags": [
+        "editing",
+        "premiere",
+        "davinci",
+        "shortcut"
+      ],
+      "downloads": 0,
+      "profile": {
+        "schemaVersion": 1,
+        "profileId": "preset-video",
+        "revision": 0,
+        "name": "VIDEO EDIT",
+        "homePageId": "main",
+        "loopPages": false,
+        "settings": {
+          "animationLevel": "light",
+          "showStatusBar": true,
+          "autoHideStatusBar": false,
+          "showRtt": true,
+          "longPressMs": 500,
+          "doubleTapMs": 280,
+          "haptics": true,
+          "reduceMotion": false,
+          "performance": "eco",
+          "audioReactive": "pc",
+          "mpRiskThreshold": 2
+        },
+        "ambient": {
+          "enabled": true,
+          "timeoutSec": 900,
+          "mode": "clock",
+          "themeId": "midnight-glass"
+        },
+        "pages": [
+          {
+            "pageId": "main",
+            "name": "EDIT",
+            "order": 0,
+            "themeId": "midnight-glass",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "ve-prev",
+                "kind": "action",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 2,
+                "colSpan": 2,
+                "label": "재생",
+                "iconRef": "play",
+                "style": {
+                  "accent": "#5b8cff"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-play"
+                  }
+                },
+                "debounceMs": 250,
+                "haptic": {
+                  "pattern": "light",
+                  "intensity": 0.8
+                }
+              },
+              {
+                "tileId": "ve-cut",
+                "kind": "action",
+                "row": 0,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "컷",
+                "iconRef": "scissors",
+                "style": {
+                  "accent": "#ff7a45"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-cut"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-undo",
+                "kind": "action",
+                "row": 0,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "실행 취소",
+                "iconRef": "undo",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-undo"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-redo",
+                "kind": "action",
+                "row": 0,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "다시 실행",
+                "iconRef": "redo",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-redo"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-mark",
+                "kind": "action",
+                "row": 1,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "마커",
+                "iconRef": "flag",
+                "style": {
+                  "accent": "#f5b23c"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-mark"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-split",
+                "kind": "action",
+                "row": 1,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "분할",
+                "iconRef": "cut",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-split"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-save",
+                "kind": "action",
+                "row": 1,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "저장",
+                "iconRef": "save",
+                "style": {
+                  "accent": "#37d58a"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-save"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-scrub",
+                "kind": "slider",
+                "row": 2,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 3,
+                "label": "타임라인",
+                "iconRef": "clock",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "control": {
+                  "target": "audio.master",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1
+                }
+              },
+              {
+                "tileId": "ve-shot",
+                "kind": "action",
+                "row": 2,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "캡처",
+                "iconRef": "camera",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-shot"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "ve-folder",
+                "kind": "action",
+                "row": 2,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "프로젝트",
+                "iconRef": "folder",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "ve-folder"
+                  }
+                },
+                "debounceMs": 250
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "actionId": "ve-play",
+            "type": "media.toggle",
+            "name": "Play / pause",
+            "args": {},
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-cut",
+            "type": "keyboard.hotkey",
+            "name": "Cut (Ctrl+X)",
+            "args": {
+              "keys": [
+                "CTRL",
+                "X"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-undo",
+            "type": "keyboard.hotkey",
+            "name": "Undo",
+            "args": {
+              "keys": [
+                "CTRL",
+                "Z"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-redo",
+            "type": "keyboard.hotkey",
+            "name": "Redo",
+            "args": {
+              "keys": [
+                "CTRL",
+                "SHIFT",
+                "Z"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-mark",
+            "type": "keyboard.hotkey",
+            "name": "Marker (M)",
+            "args": {
+              "keys": [
+                "M"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-split",
+            "type": "keyboard.hotkey",
+            "name": "Split (Ctrl+K)",
+            "args": {
+              "keys": [
+                "CTRL",
+                "K"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-save",
+            "type": "keyboard.hotkey",
+            "name": "Save",
+            "args": {
+              "keys": [
+                "CTRL",
+                "S"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-shot",
+            "type": "system.screenshot",
+            "name": "Screenshot",
+            "args": {},
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "ve-folder",
+            "type": "folder.open",
+            "name": "Project folder",
+            "args": {
+              "path": ""
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          }
+        ],
+        "macros": [],
+        "rules": [],
+        "alerts": [],
+        "themes": []
+      }
+    }
+  ]
+}

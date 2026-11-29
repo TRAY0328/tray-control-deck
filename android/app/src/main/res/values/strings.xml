@@ -1,0 +1,5 @@
+<resources>
+    <!-- Korean is the source language (values/). Other languages live in values-en, values-ja, values-zh-rCN. -->
+    <string name="scan_hint">PC Studio의 QR 코드를 사각형 안에 맞춰 주세요</string>
+    <string name="cancel">취소</string>
+</resources>

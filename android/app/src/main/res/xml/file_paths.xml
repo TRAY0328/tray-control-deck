@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only things shared with another app are files the user asked for: a verified update, and a deck backup. -->
+<paths>
+    <external-files-path name="updates" path="updates/" />
+    <external-files-path name="backups" path="backups/" />
+    <cache-path name="cache" path="." />
+</paths>

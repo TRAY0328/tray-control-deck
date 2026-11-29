@@ -1,0 +1,202 @@
+{
+  "presets": [
+    {
+      "id": "study-focus",
+      "name": "STUDY FOCUS",
+      "author": "TRAY",
+      "category": "study",
+      "names": {
+        "ko": "공부 집중",
+        "en": "STUDY FOCUS",
+        "ja": "勉強フォーカス",
+        "zh-CN": "学习专注"
+      },
+      "description": "Pomodoro, desk standby clock, quiet volume and a daily goal note.",
+      "descriptions": {
+        "ko": "포모도로 타이머, 스탠바이 시계, 조용한 볼륨과 오늘의 목표 메모로 책상 공부를 관리합니다.",
+        "ja": "ポモドーロタイマー、スタンバイ時計、静かな音量、今日の目標メモで机の勉強を管理します。",
+        "zh-CN": "番茄钟、桌面待机时钟、安静音量与今日目标便签，管理书桌学习。"
+      },
+      "tags": [
+        "study",
+        "pomodoro",
+        "focus",
+        "timer"
+      ],
+      "downloads": 0,
+      "profile": {
+        "schemaVersion": 1,
+        "profileId": "preset-study",
+        "revision": 0,
+        "name": "STUDY FOCUS",
+        "homePageId": "main",
+        "loopPages": false,
+        "settings": {
+          "animationLevel": "light",
+          "showStatusBar": true,
+          "autoHideStatusBar": false,
+          "showRtt": true,
+          "longPressMs": 500,
+          "doubleTapMs": 280,
+          "haptics": true,
+          "reduceMotion": false,
+          "performance": "eco",
+          "audioReactive": "pc",
+          "mpRiskThreshold": 2
+        },
+        "ambient": {
+          "enabled": true,
+          "timeoutSec": 300,
+          "mode": "clock",
+          "themeId": "zen-garden"
+        },
+        "pages": [
+          {
+            "pageId": "main",
+            "name": "FOCUS",
+            "order": 0,
+            "themeId": "zen-garden",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "sf-pomo",
+                "kind": "timer",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 2,
+                "colSpan": 3,
+                "label": "포모도로",
+                "iconRef": "clock",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "widget": {
+                  "timerMode": "pomodoro",
+                  "workMin": 25,
+                  "breakMin": 5,
+                  "longBreakMin": 20,
+                  "rounds": 4
+                }
+              },
+              {
+                "tileId": "sf-standby",
+                "kind": "action",
+                "row": 0,
+                "col": 3,
+                "rowSpan": 2,
+                "colSpan": 2,
+                "label": "스탠바이",
+                "iconRef": "moon",
+                "style": {
+                  "accent": "#b26bff"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "sf-standby"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sf-mute",
+                "kind": "action",
+                "row": 2,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "음소거",
+                "iconRef": "mute",
+                "style": {
+                  "accent": "#ff5a64"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "sf-mute"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sf-quiet",
+                "kind": "action",
+                "row": 2,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "집중 모드",
+                "iconRef": "moon",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "sf-quiet"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sf-note",
+                "kind": "note",
+                "row": 2,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 3,
+                "label": "오늘 목표",
+                "iconRef": "note",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "widget": {
+                  "text": "# 오늘\n- 수학 2단원\n- 영어 단어 30\n- 파이썬 1챕터",
+                  "align": "left"
+                }
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "actionId": "sf-standby",
+            "type": "deck.ambient",
+            "name": "Standby clock",
+            "args": {},
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sf-mute",
+            "type": "audio.master.mute",
+            "name": "Mute",
+            "args": {
+              "mode": "toggle"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sf-quiet",
+            "type": "audio.master.set",
+            "name": "Focus volume",
+            "args": {
+              "value": 25
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          }
+        ],
+        "macros": [],
+        "rules": [],
+        "alerts": [],
+        "themes": []
+      }
+    }
+  ]
+}
