@@ -266,26 +266,26 @@ public sealed class WinLaserPointer : ILaserPointer, IDisposable
 
     public OpResult Show(double x, double y, int size, string color)
     {
-        if (!EnsureThread() || _form is null) return OpResult.Fail(Protocol.ErrorCodes.ActionFailed, "레이저 오버레이 창을 만들 수 없습니다");
+        if (!EnsureThread() || _form is null) return OpResult.Fail(ErrorCodes.ActionFailed, "레이저 오버레이 창을 만들 수 없습니다");
         try
         {
             _form.Invoke(() => { _form.Paint(x, y, size, color); _form.Show(); _form.TopMost = true; });
             _visible = true;
             return OpResult.Success;
         }
-        catch (Exception ex) { return OpResult.Fail(Protocol.ErrorCodes.ActionFailed, ex.Message); }
+        catch (Exception ex) { return OpResult.Fail(ErrorCodes.ActionFailed, ex.Message); }
     }
 
     public OpResult Move(double x, double y)
     {
-        if (!_visible || _form is null) return OpResult.Fail(Protocol.ErrorCodes.TargetNotFound, "레이저가 표시되어 있지 않습니다");
+        if (!_visible || _form is null) return OpResult.Fail(ErrorCodes.TargetNotFound, "레이저가 표시되어 있지 않습니다");
         try
         {
             _form.Invoke(() => _form.Paint(x, y, _form.Width, $"#{_form.BackColor.R:X2}{_form.BackColor.G:X2}{_form.BackColor.B:X2}"));
             _visible = true;
             return OpResult.Success;
         }
-        catch (Exception ex) { return OpResult.Fail(Protocol.ErrorCodes.ActionFailed, ex.Message); }
+        catch (Exception ex) { return OpResult.Fail(ErrorCodes.ActionFailed, ex.Message); }
     }
 
     public OpResult Hide()
