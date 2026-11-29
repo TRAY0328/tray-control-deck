@@ -64,13 +64,12 @@ jobs:
         run: |
           VERSION=$(grep -oP '<Version>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)
           echo "bundle version $VERSION"
-          echo "BUNDLE_ZIP=dist/tray-deck-web-bundle-$VERSION.zip" >> "$GITHUB_ENV"
           TRAY_BUNDLE_FIXED_TIME=1 python3 scripts/build-web-bundle.py --version "$VERSION"
           python3 scripts/build-web-bundle.py --check "dist/tray-deck-web-bundle-$VERSION.zip"
-          (cd dist && sha256sum "tray-deck-web-bundle-$VERSION.zip" | tee web-bundle-sha256.txt)
+          (cd dist && sha256sum tray-deck-web-bundle-*.zip | tee web-bundle-sha256.txt)
       - name: Manifest summary
         run: |
-          unzip -p "$BUNDLE_ZIP" bundle.json > /tmp/manifest.json
+          unzip -p dist/tray-deck-web-bundle-*.zip bundle.json > /tmp/manifest.json
           python3 -c "import json;m=json.load(open('/tmp/manifest.json'));print('version',m['version'],'min native',m['minNativeVersion'],'files',len(m['files']),'entry',m['entry'])"
           echo "### OTA bundle" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -79,7 +78,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-bundle
-          path: ${{ env.BUNDLE_ZIP }}
+          path: dist/tray-deck-web-bundle-*.zip
           if-no-files-found: error
 
   # ── UI check: the real player and Studio pages in headless Chromium (every screen + the ten v1.6.0 interactions)
@@ -316,13 +315,11 @@ jobs:
         run: |
           cd dist
           ls -la
-          VERSION=$(grep -oP '<Version>\K[^<]+' ../windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)
-          echo "SHIP_BUNDLE=dist/tray-deck-web-bundle-$VERSION.zip" >> "$GITHUB_ENV"
           sha256sum TRAY_Control_Deck_Setup.exe TRAY_Control_Deck_Setup_EN.exe \
                     TRAY_Control_Deck_Linux_x64.tar.gz TRAY_Control_Deck_macOS_arm64.tar.gz \
                     TRAY_Control_Deck_Tablet.apk TRAY_Control_Deck_Tablet_EN.apk \
                     TRAY_Control_Deck_Phone.apk TRAY_Control_Deck_Phone_EN.apk \
-                    "tray-deck-web-bundle-$VERSION.zip" > SHA256SUMS.txt
+                    tray-deck-web-bundle-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Version and signing summary
@@ -364,21 +361,8 @@ jobs:
         run: |
           NOTES=docs/RELEASE_NOTES_EN.md
           [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
-          # ship exactly the eleven release files — the merged artifact folder also holds screenshots,
-          # test reports and signing notes, and listing them put 30 assets on the v1.6.1 release
-          FILES=(
-            dist/TRAY_Control_Deck_Setup.exe
-            dist/TRAY_Control_Deck_Setup_EN.exe
-            dist/TRAY_Control_Deck_Linux_x64.tar.gz
-            dist/TRAY_Control_Deck_macOS_arm64.tar.gz
-            dist/TRAY_Control_Deck_Tablet.apk
-            dist/TRAY_Control_Deck_Tablet_EN.apk
-            dist/TRAY_Control_Deck_Phone.apk
-            dist/TRAY_Control_Deck_Phone_EN.apk
-            "$SHIP_BUNDLE"
-            dist/SHA256SUMS.txt
-          )
-          for f in "${FILES[@]}"; do [ -f "$f" ] || { echo "::error::release file missing: $f"; exit 1; }; done
+          # ship files only: the merged artifact folder also holds report directories (reports/, test-results/)
+          mapfile -t FILES < <(find dist -maxdepth 1 -type f -print | sort)
           printf '%s\n' "${FILES[@]}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
