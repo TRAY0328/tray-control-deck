@@ -47,16 +47,64 @@
   const catalog = Object.fromEntries(ids.map(i => [i, { name: i, unit: units[i], group: '', status: 'OK' }]));
   const base = {'cpu.usage.total':[23,9],'gpu.nv.0.load':[61,15],'gpu.nv.0.temp':[64,2],'mem.load':[47,1],'mem.used':[15.2e9,1e8],'gpu.nv.0.memUsed':[3.1e9,1e7],'gpu.nv.0.memTotal':[8e9,0],'gpu.nv.0.power':[96,12],'net.total.rx':[2.4e6,1.2e6],'net.total.tx':[3.1e5,1e5],'disk.total.read':[5.5e6,3e6],'disk.total.write':[1.2e6,8e5],'game.fps':[144,10],'game.low1':[97,3],'game.frametime':[6.9,.6],'sys.uptime':[93000,0]};
   const val = (id, k) => { const b = base[id]; return b ? b[0] + b[1] * Math.sin(k / 7 + id.length) : null; };
+
+  // ── v2.0.0 preview state (fake preview data only; never shipped in the APK) ──
+  let clipText = tr('TRAY 덱 v2.0.0 빌드 노트 — 트랙패드, 믹서, 클립보드, 미니뷰 확인 중', 'TRAY deck v2.0.0 build notes — checking trackpad, mixer, clipboard and mini-view');
+  let pointerSent = 0, screenTimer = 0;
+  let fgNow = { process: 'Code.exe', title: 'deck.js — Visual Studio Code', pid: 4242 };
+  const wol = { mac: 'D8:BB:C1:12:34:56', broadcast: '192.168.0.255' };
+  const mixerSessions = [
+    { process: 'chrome', pid: 5120, name: 'Google Chrome', volume: 0.62, muted: false },
+    { process: 'Spotify', pid: 7312, name: 'Spotify', volume: 0.45, muted: false },
+    { process: 'Discord', pid: 8840, name: 'Discord', volume: 0.80, muted: false },
+    { process: 'obs64', pid: 2210, name: 'OBS Studio', volume: 0.30, muted: true },
+    { process: 'System Sounds', pid: 0, name: 'System Sounds', volume: 1.0, muted: false },
+  ];
+  const screenStop = () => { if (screenTimer) { clearInterval(screenTimer); screenTimer = 0; } };
+  const emitForeground = () => setTimeout(() => window.deck.emit('foreground', { ...fgNow, at: Date.now() }), 700);
+  const previewCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  function previewImage() {
+    const c = previewCanvas(480, 270), g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 480, 270);
+    gr.addColorStop(0, '#122046'); gr.addColorStop(1, '#2a1050');
+    g.fillStyle = gr; g.fillRect(0, 0, 480, 270);
+    g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(40, 40, 210, 130);
+    g.fillStyle = 'rgba(91,140,255,.35)'; g.fillRect(270, 70, 170, 100);
+    g.fillStyle = '#eaf1ff'; g.font = 'bold 26px sans-serif'; g.fillText('TRAY', 44, 236);
+    g.font = '13px sans-serif'; g.fillStyle = 'rgba(234,241,255,.7)'; g.fillText(tr('PC 클립보드 이미지 미리보기', 'PC clipboard image preview'), 120, 234);
+    return c.toDataURL('image/jpeg', 0.7);
+  }
+  function previewScreen() {
+    const c = previewCanvas(960, 540), g = c.getContext('2d');
+    const k = (Date.now() / 2000) % 1;
+    g.fillStyle = '#0b1020'; g.fillRect(0, 0, 960, 540);
+    g.fillStyle = '#111a33'; g.fillRect(0, 0, 960, 42);
+    g.fillStyle = '#5b8cff'; g.fillRect(16, 12, 18, 18);
+    g.fillStyle = 'rgba(255,255,255,.65)'; g.font = '14px sans-serif'; g.fillText('Visual Studio Code — deck.js', 46, 27);
+    g.fillStyle = '#0e1730'; g.fillRect(0, 42, 210, 498);
+    for (let i = 0; i < 12; i++) { g.fillStyle = i === 3 ? 'rgba(91,140,255,.35)' : 'rgba(255,255,255,.08)'; g.fillRect(12, 60 + i * 26, 180, 16); }
+    g.fillStyle = '#0a1124'; g.fillRect(210, 42, 750, 498);
+    const lines = ['// TRAY Control Deck v2.0.0', 'const pad = await deck.trackpad();', 'pad.move(dx, dy);', 'pad.tap(1);', 'pad.scroll(-dy);', 'mixer.set("chrome", 62);', 'await clipboard.send(text);', '', '// preview frame ' + Math.round(k * 100)];
+    lines.forEach((l, i) => { g.fillStyle = l.startsWith('//') ? 'rgba(120,200,160,.8)' : 'rgba(200,215,245,.85)'; g.font = '15px monospace'; g.fillText(l, 240, 90 + i * 30); });
+    g.fillStyle = 'rgba(63,214,224,.25)'; g.fillRect(620 + Math.sin(k * 6.28) * 120, 380, 220, 120);
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.font = '12px sans-serif'; g.fillText(tr('미리보기 프레임 (PC 화면 아님)', 'preview frame (not the real PC screen)'), 660, 526);
+    return c.toDataURL('image/jpeg', 0.72);
+  }
   window.TrayNative = {
     call(method, argsJson) {
       const args = JSON.parse(argsJson || '[]');
+      const s = i => (args[i] == null ? null : String(args[i]));
+      const b = i => args[i] === true || args[i] === 'true';
+      const d = i => (typeof args[i] === 'number' ? args[i] : (args[i] == null ? null : Number(args[i])));
       // call recorder for the render check (e.g. "did the slider really send control calls?")
       (window.__calls ||= []).push([method, ...args]);
       if (method === 'ready') return JSON.stringify({
         link: scenario === 'pair' ? { state: 'UNPAIRED', ko: '', canControl: false, paired: false, host: null } : { state: scenario === 'offline' ? 'OFFLINE' : 'ONLINE', ko: '', canControl: scenario !== 'offline', paired: true, host: 'TRAY-PC', error: scenario === 'offline' ? { message: tr('PC에 연결할 수 없습니다.', 'Cannot reach the PC.') } : null },
         profile: scenario === 'pair' ? null : profile, catalog, appState: { audio: { volume: 42, muted: false }, mic: { muted: true } },
         media: { title: 'Midnight City', artist: 'M83', status: 'Playing', positionSec: 83, durationSec: 243, positionAt: new Date().toISOString(), rate: 1 },
-        device: { battery: 78, charging: true, thermal: 0 }, prefs: { lastPage: params.get('page') || null } });
+        device: { battery: 78, charging: true, thermal: 0 }, prefs: { lastPage: params.get('page') || null },
+        version: '2.0.0', versionCode: 11, minNativeVersion: '2.0.0',
+        bundle: { nativeVersion: '2.0.0', activeVersion: '2.0.0', healthy: true } });
       if (method === 'subscribe') {
         const sub = args[0];
         setTimeout(() => { const hist = {}; for (const id of sub) if (base[id]) hist[id] = Array.from({ length: 120 }, (_, k) => [now() - (120 - k) * 1000, val(id, k)]); window.deck.emit('teleHist', hist);
@@ -64,22 +112,79 @@
         if (args[1]) setInterval(() => window.deck.emit('spectrum', Array.from({ length: 32 }, (_, i) => Math.max(0, .75 - i / 50 + .2 * Math.sin(now() / 180 + i)))), 60);
         return '{}';
       }
+
+      // ── v2.0.0 preview-only mocks (same shapes the native bridge returns) ──
+      if (method === 'fgWatch') { if (b(0)) emitForeground(); return JSON.stringify({ ok: true }); }
+      if (method === 'fgSend') { fgNow = { process: s(0) || 'Code.exe', title: s(1) || '', pid: 4242 }; window.deck.emit('foreground', { ...fgNow, at: now() }); return JSON.stringify({ ok: true }); }
+      if (method === 'pointer') { return JSON.stringify({ ok: true, kind: s(0), sent: ++pointerSent }); }
+      if (method === 'keyText') { return JSON.stringify({ ok: true, text: s(0) }); }
+      if (method === 'keyHotkey') { return JSON.stringify({ ok: true, keys: args[0] || [] }); }
+      if (method === 'quick') {
+        const type = s(0);
+        if (type === 'system.goodnight') {
+          const o = args[1] || {};
+          const steps = [];
+          if (o.mute !== false) steps.push({ step: 'audio.master.mute', ok: true });
+          if (o.monitors !== false) steps.push({ step: 'display.off', ok: true });
+          if (o.lock !== false) steps.push({ step: 'pc.lock', ok: true });
+          if (o.shutdownMin) steps.push({ step: 'pc.shutdown', ok: true, inSeconds: o.shutdownMin * 60 });
+          return JSON.stringify({ status: 'SUCCESS', message: tr('굿나잇 완료 · 소리·모니터·잠금 정리', 'Goodnight done — audio, monitors and lock tidied'), data: { steps } });
+        }
+        if (type === 'pc.abort') return JSON.stringify({ status: 'SUCCESS', message: tr('종료 예약을 취소했습니다', 'Scheduled shutdown cancelled') });
+        return JSON.stringify({ status: 'SUCCESS', message: 'ok' });
+      }
+      if (method === 'clipGet') {
+        if (s(0) === 'image') return JSON.stringify({ ok: true, dataUrl: previewImage(), w: 480, h: 270, at: now() });
+        return JSON.stringify({ ok: true, kind: 'text', text: clipText, at: now() });
+      }
+      if (method === 'clipSet') { clipText = String(args[0] ?? ''); window.deck.emit('clipboard', { text: clipText, hasImage: false, at: now() }); return JSON.stringify({ ok: true, bytes: clipText.length }); }
+      if (method === 'clipImageSet') return JSON.stringify({ ok: true, bytes: 120000, w: 480, h: 270 });
+      if (method === 'mixerList') return JSON.stringify({ ok: true, at: now(), master: { volume: 0.42, muted: false }, sessions: mixerSessions.map(x => ({ ...x })) });
+      if (method === 'mixerSet') {
+        const proc = s(0) || '', vol = d(1), mute = args[2] === true ? true : args[2] === false ? false : null;
+        if (!proc) return JSON.stringify({ ok: true });
+        const row = mixerSessions.find(x => x.process === proc);
+        if (!row) return JSON.stringify({ ok: false, code: 'TARGET_NOT_FOUND', message: tr('그 앱은 소리를 내고 있지 않습니다', 'That app is not playing audio') });
+        if (vol != null) row.volume = Math.max(0, Math.min(1, vol));
+        if (mute != null) row.muted = mute;
+        window.deck.emit('mixer', { at: now(), sessions: mixerSessions.map(x => ({ ...x })) });
+        return JSON.stringify({ ok: true, process: proc, volume: row.volume, muted: row.muted });
+      }
+      if (method === 'screenSub') {
+        screenStop();
+        const ms = Math.round(1000 / Math.max(1, Math.min(15, d(0) || 10)));
+        screenTimer = setInterval(() => window.deck.emit('screenFrame', { dataUrl: previewScreen(), w: 960, h: 540, ts: now() }), ms);
+        return JSON.stringify({ ok: true, fps: Math.round(1000 / ms) });
+      }
+      if (method === 'screenUnsub') { screenStop(); return JSON.stringify({ ok: true }); }
+      if (method === 'screenPause') { if (b(0)) screenStop(); return JSON.stringify({ ok: true, paused: b(0) }); }
+      if (method === 'wake') { return JSON.stringify({ text: tr('매직 패킷 전송 완료 (' + wol.broadcast + ') — 부팅 확인 대기 중', 'Magic packet sent (' + wol.broadcast + ') — waiting for boot') }); }
+      if (method === 'awaitOnline') { const id = 'aw' + now(); setTimeout(() => window.deck.resolve(id, { online: true }), 900); return JSON.stringify({ pending: id }); }
+      if (method === 'wolInfo') return JSON.stringify({ ok: true, mac: wol.mac, broadcast: wol.broadcast, port: 9, adapter: 'Ethernet', ip: '192.168.0.10' });
+      if (method === 'wolSet') {
+        const mac = String(s(0) || '').trim(), bc = String(s(1) || '').trim();
+        if (!/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(mac)) return JSON.stringify({ ok: false, code: 'INVALID_MESSAGE', message: tr('MAC 주소 형식이 아닙니다', 'That is not a MAC address') });
+        wol.mac = mac.toUpperCase(); wol.broadcast = bc || wol.broadcast;
+        return JSON.stringify({ ok: true, mac: wol.mac, broadcast: wol.broadcast });
+      }
       if (method === 'info') return JSON.stringify({ hostName: 'TRAY-PC', addresses: '192.168.0.10 : 43728', fingerprint: 'WERC8GMRZGE196QVYK49JVXS4G', wol: 'D8:BB:C1:12:34:56', app: '1.1.0 (2)', device: 'Preview', display: '', cache: '' });
       // ── v1.6.0 preview-only mocks (same shapes the native bridge returns) ──
-      if (method === 'bundleCheck') return JSON.stringify({ ok: true, native: '1.6.0', version: '1.6.0', minNativeVersion: '1.6.0',
-        available: true, requiresNativeUpdate: false, fileName: 'tray-deck-web-bundle-1.6.0.zip', size: 649120,
+      if (method === 'bundleCheck') return JSON.stringify({ ok: true, native: '2.0.0', version: '2.0.1', minNativeVersion: '2.0.0',
+        available: true, requiresNativeUpdate: false, fileName: 'tray-deck-web-bundle-2.0.1.zip', size: 742000,
         sha256: '9fca940e291578594fbe62fe882eeec9e866b11590fff5da67bfe510782146ab', fileCount: 78,
         downloadUrl: 'https://example.invalid/b.zip', state: { nativeVersion: '1.6.0', activeVersion: '1.5.0', healthy: true } });
       if (method === 'bundleApply') {
         const id = 'ba' + now();
         const steps = [12, 34, 58, 76, 91, 100];
-        steps.forEach((pct, i) => setTimeout(() => window.deck.emit('bundleProgress', { percent: pct, version: '1.6.0' }), 120 + i * 180));
-        setTimeout(() => window.deck.resolve(id, { ok: true, version: '1.6.0', files: 78, bytes: 649120,
+        steps.forEach((pct, i) => setTimeout(() => window.deck.emit('bundleProgress', { percent: pct, version: '2.0.1' }), 120 + i * 180));
+        setTimeout(() => window.deck.resolve(id, { ok: true, version: '2.0.1', files: 82, bytes: 793286,
           sha256: '9fca940e291578594fbe62fe882eeec9e866b11590fff5da67bfe510782146ab', activated: true,
-          state: { nativeVersion: '1.6.0', activeVersion: '1.6.0', healthy: true, installed: [{ version: '1.5.0' }, { version: '1.6.0', active: true }] } }), 1500);
+          state: { nativeVersion: '2.0.0', activeVersion: '2.0.1', healthy: true, installed: [{ version: '2.0.0' }, { version: '2.0.1', active: true }] } }), 1500);
         return JSON.stringify({ pending: id });
       }
-      if (method === 'bundleState') return JSON.stringify({ nativeVersion: '1.6.0', activeVersion: '1.5.0', healthy: true });
+      if (method === 'bundleState') return JSON.stringify({ nativeVersion: '2.0.0', activeVersion: '2.0.0', healthy: true });
+      // v1.6.x native builds answer an unknown call with ok:false — the auto-profile UI must say so honestly
+      if (method === 'activeWindow') return JSON.stringify({ ok: true, process: fgNow.process, title: fgNow.title, pid: fgNow.pid, at: Date.now() });
       if (method === 'bundleHealthy') return JSON.stringify({ ok: true });
       if (method === 'bioStatus') return JSON.stringify({ available: true, deviceSecure: true, biometrics: true });
       if (method === 'bioPrompt') { const id = 'bio' + now(); setTimeout(() => window.deck.resolve(id, { ok: true, method: 'biometric' }), 350); return JSON.stringify({ pending: id }); }

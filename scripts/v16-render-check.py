@@ -61,12 +61,18 @@ def deck_checks(page_mod, out):
     def shot(name, query, viewport, fn=None, wait=2200, lang='ko'):
         ctx = page_mod.new_context(viewport=viewport, device_scale_factor=2 if viewport['width'] < 600 else 1.5,
                                    is_mobile=viewport['width'] < 600, has_touch=True, locale='ko-KR')
-        ctx.add_init_script(f"window.__PROFILE__ = {profile};\nwindow.__PREVIEW_LANG__ = '{lang}';\n{mock}")
+        ctx.add_init_script(f"window.__TRAY_DEV__ = true; window.__PROFILE__ = {profile};\nwindow.__PREVIEW_LANG__ = '{lang}';\n{mock}")
         p = ctx.new_page()
         p.on('pageerror', lambda e: errors.append(f'{name}: pageerror {e}'))
         p.on('console', lambda m: errors.append(f'{name}: console {m.text}') if m.type == 'error' else None)
         p.goto(f'{base}?{query}&lang=ko')  # ?lang skips the first-run language picker (deterministic screenshots)
         p.wait_for_timeout(wait)
+        # A new version opens its patch notes once per install; __TRAY_DEV__ keeps them out of these screenshots
+        # (?pn shows them on purpose) so every step drives the surface under test. v18-render-check covers the overlay.
+        if p.locator('.pn-overlay').count():
+            p.locator('.pn-cta').first.click()
+            p.locator('.pn-overlay').first.wait_for(state='detached', timeout=5000)
+            p.wait_for_timeout(300)
         if fn:
             try:
                 fn(p)

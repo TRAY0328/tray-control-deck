@@ -1,5 +1,62 @@
 # CHANGELOG
 
+## 2.0.0 — 2026-11-29
+**PC를 손안으로 가져오는 릴리스** — 9가지 라이브 기능 + 접속 전 OTA 확인. 웹 번들은 `tray-deck-web-bundle-2.0.0.zip`
+(82개 파일, `minNativeVersion 2.0.0`), 네이티브는 `versionCode 11` / `versionName 2.0.0`으로 올렸습니다.
+
+- **전경 앱 자동 전환**: 엔진 `ForegroundLiveTick`이 400ms 주기로 `GetForegroundWindow`+`GetWindowTextW`를 읽어
+  `foreground.state{process,title,pid}`를 푸시. 덱은 규칙(키워드→페이지)으로 슬라이드 전환하고 상단에 앱 칩을 띄웁니다.
+  v1.7의 `activeWindow` 폴링은 푸시가 없을 때만 백필로 남습니다.
+- **클립보드·이미지 양방향**: `WinClipboard`(CF_UNICODETEXT·CF_DIB↔PNG, 6회 재시도) + `live.request`의
+  `clipboard.get/set/setImage/watch`. 덱은 텍스트/이미지 탭, 보내기·가져오기, 4MB 이미지 제한, 받은 텍스트를 기기
+  클립보드에도 복사합니다.
+- **앱별 실시간 믹서**: `mixer.list/set/watch`(1.5초 푸시). 슬라이더는 0.5초 감속 애니메이션으로 값이 따라가고,
+  응답은 Windows에서 다시 읽은 실제 값입니다. 마스터 음소거 포함.
+- **트랙패드·무선 키보드**: 전체 화면 멀티터치 트랙패드(이동·탭·두 손가락 탭=우클릭·두 손가락 스크롤·길게 눌러
+  드래그) + 궤적/리플 + 보조키·방향키·미디어키·텍스트 입력. `pointer`/`key.text`/`key.hotkey`, 초당 400 이벤트 상한,
+  잠금·UIPI에서는 실패를 그대로 표시.
+- **PC 화면 미니뷰**: `screen.subscribe`(1~15fps·품질 20~90·최대 폭) → GDI 캡처를 JPEG로 푸시. 잠금 화면은
+  `locked:true`만 보내고 픽셀을 보내지 않습니다.
+- **원탭 굿나잇**: `system.goodnight`(음소거+볼륨0 → 모니터 끄기 → 잠금 → 선택적 종료 예약). 단계별 결과를
+  `SUCCESS/PARTIAL/FAILED`로 보고하고 예약 시 '종료 취소' 버튼을 제공. `system.goodmorning`도 카탈로그에 추가.
+- **Wake-on-LAN**: MAC/브로드캐스트를 기기에 저장(수동 입력)하고 PC 설정에도 저장(`wol.set`). 매직 패킷 3회 전송 뒤
+  인증 재연결로만 부팅을 확인하며, 웨이브 펄스 애니메이션으로 진행을 보여 줍니다.
+- **PC 게이밍 계기판**: 6개 게이지(CPU/GPU/GPU 온도/RAM/FPS/프레임타임) + 스윕 애니메이션, 프레임타임 그래프,
+  네트워크·VRAM·1% Low·GPU 전력·업타임·CPU 온도·디스크·상위 프로세스.
+- **플러그인 SDK**: `plugins/<id>/plugin.json`(스키마 `protocol/plugin.schema.json`) → `scripts/plugins-build.py`가
+  `plugins.js` 생성 → 덱의 플러그인 시트. 플러그인은 화이트리스트 엔진 동작·페이지 이동·클립보드·대기만 실행할 수 있고,
+  `docs/PLUGIN_SDK.md`와 샘플 `plugins/sample-focus`를 포함합니다.
+- **접속 전 OTA 확인·웹사이트 링크**: 페어링 화면에서 앱/화면 버전, `bundleCheck`, 적용(진행률), 웹사이트·릴리스 노트 링크.
+- **애니메이션**: 타일 스프링/팝, 시트·모달 진입·퇴장, 트랙패드 궤적, 믹서 감속 바, 게이지 스윕, 굿나잇·WOL 펄스,
+  페이지 슬라이드. 전부 `transform`/`opacity`만 사용하며 `prefers-reduced-motion`·저모션 설정에서 꺼집니다.
+- **i18n**: `deck.v18.*` 145키 + `patchnotes.v2_0_0.*` 18키를 4개 언어에 추가(총 2,391키). Kotlin 문구 5개도 번역.
+- **검증**: Roslyn(csc)으로 Core·Platform.Windows·테스트 프로젝트 컴파일, 새 `DeckV18Tests` 23케이스 실행 통과,
+  `scripts/v18-render-check.py` 데스크톱 18 + 모바일 6 화면 JS 오류 0, 번들 `--check` 일치.
+- **버전**: Android `versionCode 11` / `2.0.0`, csproj 6종·`setup.nsi` 2.0.0, `ProtocolInfo.AppVersion` 2.0.0.
+
+## 1.7.0 — 2026-11-29
+**OTA 웹 번들 릴리스**(APK·설치 프로그램 변경 없음 · `minNativeVersion 1.6.0`) — v1.6.0 / v1.6.1 앱이 그대로 받습니다.
+Adaptive FX(고화질·균형·렉 제로 + 실시간 FPS 배지) · 실행 앱별 자동 프로필 전환 · **타자를 기록하는 매크로 녹화기**(키캡 타임라인·
+ms 지연·미리보기·JSON) · 오디오 비주얼라이저 덱 · 웹 원격 덱 · 멀티 콤보 · 버튼 타이머 · 합성 키 사운드 · OLED 트루 블랙 ·
+QR 덱 공유 · 클릭 통계·히트맵 · PPT 프레젠테이션 리모트.
+
+- **FX**: `fxMode()`(high/balanced/zero) — `균형`·`렉 제로`는 `backdrop-filter`를 끄고, `렉 제로`는 오로라·입자·컨페티·idle 효과를
+  정지. 오버레이가 열리면 배경 캔버스를 멈춤(`html.ovopen`). 진단 시트에 rAF 기반 FPS/프레임 시간 배지.
+- **자동 프로필**: 규칙(키워드→페이지)·주기(3/6/15초)·상단 감지 칩. `activeWindow` 브리지가 없으면 그 사실을 표시하고
+  테스트 입력으로 같은 경로를 검증. PIN 중에는 전환하지 않음.
+- **매크로 녹화기**: `input` 이벤트 diff로 타자(IME 포함) 기록, `keydown`으로 조합키·특수키 기록, 단계별 실제 ms 지연,
+  타임라인(키캡·ms 알약·순서·삭제·텍스트 수정), 미리보기 재생, `profileEdit`로 `MacroDef` + `macro.run` 동작 + 실행 버튼 생성.
+  JSON 내보내기/가져오기(`backupSave`/`backupOpen`).
+- **오디오 덱**: PC 스펙트럼 · 마이크(`getUserMedia` → 실패 시 네이티브 `fxMic` → 내장 비트) · 내장 신스 비트. 버튼별 3밴드 미터.
+- **원격 덱**: `?mode=remote`, 연결 정보 카드, 페이지별 큰 버튼 그리드, 즉시 `invoke`.
+- **콤보·타이머·키 사운드·OLED·통계·QR·PPT**: 위 릴리스 노트 참고. QR은 `vendor/qrcode.js`(MIT, qrcode-generator 1.4.4)로
+  로컬 생성, `CompressionStream('deflate-raw')` + base64url(`z1.`) 페이로드.
+- **i18n**: `deck.v17.*` 198키 + `patchnotes.v1_7_0.*` 18키를 4개 언어에 추가(총 2,246키). `patchnotes`는 1.7 카드 세트 선택.
+- **버전**: Android `versionCode 9` / `versionName 1.7.0`, csproj 6종·`installer/setup.nsi` 1.7.0, 번들 스크립트 기본값 1.7.0
+  (이번 릴리스에는 네이티브 설치 파일을 싣지 않습니다 — v1.6.1 그대로).
+- **검증**: `scripts/v17-render-check.py` — 데스크톱 16 + 모바일 6 화면, JS 오류 0.
+
+
 ## 1.6.0 — 2026-11-28
 APK 없이 화면·테마·언어·프리셋을 갱신하는 **OTA 풀 소스 번들**(자동 롤백 포함) · 기기 안 버튼 편집 · 멀티 제스처 ·
 슬라이더/다이얼 · PC 계기판 · PIN·지문 잠금 · 덱 백업/복원 · 프리셋 스토어 · 60fps 최적화 · 소리 반응형 테마·햅틱.

@@ -157,7 +157,9 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         _loops.Add(Task.Run(() => Loop(250, RulesTick)));
         _loops.Add(Task.Run(() => Loop(1000, StateTick)));
         _loops.Add(Task.Run(() => Loop(2000, ProcessTick)));
-        _loops.Add(Task.Run(() => Loop(500, ForegroundTick)));
+        _loops.Add(Task.Run(() => Loop(400, ForegroundLiveTick)));
+        _loops.Add(Task.Run(() => Loop(900, ClipboardLiveTick)));
+        _loops.Add(Task.Run(() => Loop(1500, MixerLiveTick)));
         _loops.Add(Task.Run(() => Loop(10_000, () => { TelemetryStore.Flush(); return Task.CompletedTask; })));
         _loops.Add(Task.Run(() => Loop(3_600_000, Housekeeping, initialDelayMs: 60_000)));
         Log.Info("engine", "ENGINE_STARTED", $"port={Server.Port} host={HostName} platform={Platform.Name} profile={_active.ProfileId} rev={_active.Revision}");
@@ -303,6 +305,18 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
 
     public JsonObject? WolInfo()
     {
+        // v2.0.0: a manually saved address wins (the user may have several NICs and know which one wakes the PC).
+        var manual = LivePlan.NormalizeMac(Settings.Get<string?>("wol.mac", null));
+        if (manual is not null)
+        {
+            var bc = Settings.Get<string?>("wol.broadcast", null);
+            return new JsonObject
+            {
+                ["mac"] = manual, ["broadcast"] = string.IsNullOrWhiteSpace(bc) ? "255.255.255.255" : bc.Trim(),
+                ["ip"] = null, ["adapter"] = Settings.Get<string?>("wol.adapter", null), ["type"] = "manual", ["autoSelected"] = false,
+                ["port"] = Settings.Get("wol.port", 9),
+            };
+        }
         var nics = Platform.Network.Adapters();
         var id = Settings.Get<string?>("wol.adapterId", null);
         var nic = nics.FirstOrDefault(n => n.Id == id) ?? (id is null ? nics.Where(n => n.Up && n.IsPrivate && n.Type == "Ethernet").FirstOrDefault() : null);
@@ -319,6 +333,9 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         PublishAppState(force: true, only: s);
         if (CurrentPageId != null) s.Send(MessageTypes.PageSelect, new JsonObject { ["pageId"] = CurrentPageId, ["source"] = "restore", ["pinned"] = ManualPinned });
         if (_lastMedia != null) s.Send(MessageTypes.MediaState, _lastMedia);
+        // v2.0.0: the live surfaces start with the truth the PC already knows.
+        var fg = Platform.Shell.ForegroundWindow();
+        if (fg.Known) s.Send(MessageTypes.ForegroundState, new JsonObject { ["process"] = fg.Process, ["title"] = fg.Title, ["pid"] = fg.Pid, ["at"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
         OfferUpdateTo(s);
         Rules.OnEvent(new DeckEvent(TriggerTypes.DeviceConnected, DeviceId: s.DeviceId));
         Emit("device.connected", new JsonObject { ["deviceId"] = s.DeviceId, ["name"] = s.DeviceName, ["address"] = s.Remote?.ToString() });
@@ -337,6 +354,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         UpdateDemand();
         Platform.Input.ReleaseAll(); // never leave keys/buttons held after a disconnect
         StopJoystick(s.ConnectionId);
+        StopLiveFor(s); // v2.0.0 screen stream + clipboard/mixer subscriptions end with the session
         Interlocked.Increment(ref _reconnects);
         Rules.OnEvent(new DeckEvent(TriggerTypes.DeviceDisconnected, DeviceId: s.DeviceId));
         Emit("device.disconnected", new JsonObject { ["deviceId"] = s.DeviceId, ["name"] = s.DeviceName });
@@ -385,6 +403,11 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
             case MessageTypes.ProfileEdit: HandleProfileEdit(s, b); break;
             case MessageTypes.DeckRestore: HandleDeckRestore(s, b); break;
             case MessageTypes.PresetImport: HandlePresetImport(s, b); break;
+            case MessageTypes.LiveRequest:
+                try { HandleLive(s, b); }
+                catch (ProtocolException pe) { Reply(s, b, new JsonObject { ["ok"] = false, ["code"] = pe.Code, ["message"] = pe.Message }); }
+                catch (Exception ex) { Log.Error("deck", "LIVE_REQUEST_FAILED", ex.Message); Reply(s, b, new JsonObject { ["ok"] = false, ["code"] = ErrorCodes.ActionFailed, ["message"] = ex.Message }); }
+                break;
             case MessageTypes.ActionQuery:
             {
                 var rid = b.RequireString("requestId", 64);
@@ -655,19 +678,6 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
             foreach (var p in _lastProcs.Except(now)) Rules.OnEvent(new DeckEvent(TriggerTypes.ProcessExited, ProcessName: p));
         }
         _lastProcs = now;
-        return Task.CompletedTask;
-    }
-
-    private string? _lastForeground;
-    private Task ForegroundTick()
-    {
-        var fg = Platform.Shell.ForegroundProcessName();
-        if (fg != null && !string.Equals(fg, _lastForeground, StringComparison.OrdinalIgnoreCase))
-        {
-            _lastForeground = fg;
-            Rules.OnEvent(new DeckEvent(TriggerTypes.ForegroundApp, ProcessName: fg));
-            Emit("foreground.changed", new JsonObject { ["process"] = fg });
-        }
         return Task.CompletedTask;
     }
 

@@ -23,6 +23,8 @@ import com.tray.controldeck.protocol.DeckJson
 import com.tray.controldeck.protocol.Profile
 import com.tray.controldeck.protocol.QrPayload
 import com.tray.controldeck.protocol.jsonOf
+import com.tray.controldeck.protocol.bool
+import com.tray.controldeck.protocol.str
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.json.*
@@ -182,6 +184,11 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
         jobs += scope.launch { client.pcUpdate.collect { s -> emit("pcUpdate", s) } }
         jobs += scope.launch { client.tileRuns.collect { emit("runs", runsJson()) } }
         jobs += scope.launch { client.controlReadback.collect { m -> emit("readback", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) } }
+        // v2.0.0 live surfaces: app chip, clipboard, mixer and the screen mini-view frames
+        jobs += scope.launch { client.foreground.collect { f -> emit("foreground", f?.let { jsonOf("process" to it.process, "title" to it.title, "pid" to it.pid, "at" to it.at) }) } }
+        jobs += scope.launch { client.clipboard.collect { emit("clipboard", it) } }
+        jobs += scope.launch { client.mixer.collect { emit("mixer", it) } }
+        jobs += scope.launch { client.screenFrame.collect { emit("screenFrame", it) } }
         jobs += scope.launch { client.telemetry.catalog.collect { emit("catalog", catalogJson()) } }
         jobs += scope.launch { combine(DeviceStatus.battery, DeviceStatus.charging, DeviceStatus.thermal) { _, _, _ -> }.collect { emit("device", deviceJson()); host.applyKeepOn() } }
         jobs += scope.launch {
@@ -282,6 +289,35 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
                 web.post { Haptics.play(app, web, kind, intensity) }
                 "{}"
             }
+            // ── v2.0.0 live surfaces (foreground, clipboard, mixer, screen, pointer, quick actions, WOL address) ──
+            "fgWatch" -> async { client.foregroundNow() }
+            "activeWindow" -> (client.foreground.value?.let { f -> jsonOf("ok" to true, "process" to f.process, "title" to f.title, "pid" to f.pid, "at" to f.at) }
+                ?: jsonOf("ok" to false, "message" to Ui.t("아직 PC의 활성 창을 받지 못했습니다"))).toString()
+            "pointer" -> { client.pointer(s(0) ?: "", d(1) ?: 0.0, d(2) ?: 0.0); "{}" }
+            "keyText" -> { client.keyText(s(0) ?: ""); "{}" }
+            "keyHotkey" -> {
+                val keys = (a.getOrNull(0) as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                client.keyHotkey(keys); "{}"
+            }
+            "quick" -> async { client.quick(s(0) ?: "", a.getOrNull(1) as? JsonObject ?: JsonObject(emptyMap())) }
+            "clipGet" -> async {
+                val r = client.clipGet(s(0) ?: "text")
+                if (r.bool("ok") == true) r.str("text")?.let { copyToDevice(it) }
+                r
+            }
+            "clipSet" -> async { client.clipSet(s(0) ?: "") }
+            "clipImageSet" -> async { client.clipImageSet(s(0) ?: "") }
+            "mixerList" -> async { client.mixerList() }
+            "mixerSet" -> async { client.mixerSet(s(0) ?: "", d(1), a.getOrNull(2)?.jsonPrimitive?.booleanOrNull) }
+            "screenSub" -> {
+                val ok = client.screenSubscribe(d(0)?.toInt() ?: 10, d(1)?.toInt() ?: 60, d(2)?.toInt() ?: 960)
+                jsonOf("ok" to ok, "message" to (if (ok) null else Ui.t("PC에 연결되어 있지 않습니다"))).toString()
+            }
+            "screenUnsub" -> { client.screenUnsubscribe(); "{}" }
+            "screenPause" -> { client.screenPause(b(0)); "{}" }
+            "wolInfo" -> (client.wolInfo()?.let { w -> jsonOf("ok" to true, "mac" to w.mac, "broadcast" to w.broadcast, "ip" to w.ip, "adapter" to w.adapter, "port" to w.port) }
+                ?: jsonOf("ok" to false, "message" to Ui.t("저장된 MAC 주소가 없습니다"))).toString()
+            "wolSet" -> async { client.wolSet(s(0) ?: "", s(1)) }
             // ── v1.6.0: OTA full-source bundle (UI·테마·언어팩·프리셋·동작 카탈로그) ──
             "bundleState" -> BundleManager.state(app).toString()
             "bundleCheck" -> async {
@@ -382,6 +418,17 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
             jsonOf("ok" to true, "path" to f.absolutePath, "bytes" to text.length, "name" to safe).toString()
         } catch (e: Exception) {
             jsonOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName)).toString()
+        }
+    }
+
+    /** Text received from the PC also lands on the tablet's own clipboard so it can be pasted into other apps. */
+    private fun copyToDevice(text: String) {
+        if (text.isEmpty()) return
+        web.post {
+            try {
+                val cm = app.getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("TRAY Control Deck", text.take(200_000)))
+            } catch (_: Exception) { }
         }
     }
 

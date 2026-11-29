@@ -41,6 +41,32 @@ public interface IDeckEngine
     Task HandleAsync(ClientSession s, Envelope e);
 }
 
+/// <summary>A fixed-capacity rolling window counter (v2.0.0 input budget).</summary>
+public sealed class SlidingBudget
+{
+    private readonly int _capacity;
+    private readonly long _windowMs_;
+    private readonly Queue<long> _stamps;
+    private readonly object _lock = new();
+    public SlidingBudget(int capacity, TimeSpan window)
+    {
+        _capacity = capacity;
+        _windowMs_ = (long)window.TotalMilliseconds;
+        _stamps = new Queue<long>(capacity);
+    }
+    public bool TryTake()
+    {
+        var now = Environment.TickCount64;
+        lock (_lock)
+        {
+            while (_stamps.Count > 0 && now - _stamps.Peek() > _windowMs_) _stamps.Dequeue();
+            if (_stamps.Count >= _capacity) return false;
+            _stamps.Enqueue(now);
+            return true;
+        }
+    }
+}
+
 public sealed class RttStats
 {
     private readonly Queue<double> _q = new();
@@ -72,6 +98,15 @@ public sealed class ClientSession
     public bool SpectrumSubscribed { get; set; }
     /// <summary>Theme audio reaction: the tablet wants throttled level/peak/beat frames (fx.audio).</summary>
     public bool FxAudioSubscribed { get; set; }
+    /// <summary>v2.0.0: the tablet wants clipboard / mixer change pushes.</summary>
+    public bool ClipboardSubscribed { get; set; }
+    public bool MixerSubscribed { get; set; }
+    /// <summary>v2.0.0: live screen mini-view stream (one per session; cancelled on unsubscribe/disconnect).</summary>
+    public CancellationTokenSource? ScreenCts { get; set; }
+    public int ScreenFps { get; set; } = 10;
+    public bool ScreenPaused { get; set; }
+    /// <summary>v2.0.0: trackpad/mouse budget — 400 events per rolling second, so a stuck finger cannot flood SendInput.</summary>
+    public SlidingBudget PointerBudget { get; } = new(400, TimeSpan.FromSeconds(1));
     /// <summary>App version the device reported in hello (used to offer a newer APK the PC already cached).</summary>
     public string? AppVersion { get; set; }
     /// <summary>Android package id of the device (com.tray.controldeck or …phone), when it reports one.</summary>
