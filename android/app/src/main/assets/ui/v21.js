@@ -556,9 +556,7 @@ export function createV21(ctx) {
       <div class="v21cats" id="v21Cats"></div>
       <div class="v21cards" id="v21Cards"><p class="v21empty">${esc(t('deck.v21.loading'))}</p></div>
       <div class="v21share">
-        <div class="v21srow"><b>${esc(t('deck.v21.mk.share'))}</b><span class="sp"></span>
-          ${seg([['merge', t('deck.v21.mk.merge')], ['overwrite', t('deck.v21.mk.overwrite')]], M.mode, v => { M.mode = v; C.market.mode = v; save(); }, 'v21ModeSel')}
-        </div>
+        <div class="v21srow" id="v21ModeRow"><b>${esc(t('deck.v21.mk.share'))}</b><span class="sp"></span></div>
         <div class="v21srow">
           <button class="btn sm ghost" id="v21Export">${esc(t('deck.v21.mk.export'))}</button>
           <input id="v21Code" placeholder="${esc(t('deck.v21.mk.codePh'))}" maxlength="2000">
@@ -567,6 +565,7 @@ export function createV21(ctx) {
         <div class="v21qr" id="v21Qr"></div>
       </div>`;
     const close = sheet(t('deck.v21.mk.title'), box);
+    box.querySelector('#v21ModeRow').append(seg([['merge', t('deck.v21.mk.merge')], ['overwrite', t('deck.v21.mk.overwrite')]], M.mode, v => { M.mode = v; C.market.mode = v; save(); }, 'v21ModeSel'));
     const cats = [['all', t('deck.v21.mk.cat.all')], ['game', t('deck.v21.mk.cat.game')], ['stream', t('deck.v21.mk.cat.stream')], ['video', t('deck.v21.mk.cat.video')],
       ['coding', t('deck.v21.mk.cat.coding')], ['present', t('deck.v21.mk.cat.present')], ['study', t('deck.v21.mk.cat.study')], ['music', t('deck.v21.mk.cat.music')], ['home', t('deck.v21.mk.cat.home')]];
     const catBox = box.querySelector('#v21Cats');

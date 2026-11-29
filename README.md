@@ -14,7 +14,7 @@ v1.7.0의 12가지 덱 기능(Adaptive FX · 자동 프로필 · 타자 기록 �
 |---|---|---|
 | Windows 설치 프로그램 | `dist/TRAY_Control_Deck_Setup.exe` | v1.6.0 빌드는 CI(`release-build.yml`)에서 생성 |
 | Android APK | `dist/TRAY_Control_Deck_{Tablet,Tablet_EN,Phone,Phone_EN}.apk` | v1.6.0 빌드는 CI에서 생성 |
-| OTA 웹 번들 | `dist/tray-deck-web-bundle-2.1.0.zip` | 89개 파일 · `df249b33f0f13d40a1c1856650053d0cd106b75aa270ef1c8eb4bc209c93b9f4` · `minNativeVersion 2.0.0` |
+| OTA 웹 번들 | `dist/tray-deck-web-bundle-2.1.0.zip` | 89개 파일 · `7177dd567f7174718a84600e735609fcdbb58de89eda2b98ce7e0d2f3ced3c7c` · `minNativeVersion 2.0.0` |
 
 이 작업 환경에는 JDK·Android SDK·NSIS가 없어 APK/Setup을 실제로 빌드하지 않았습니다(정직하게 구분).
 v2.1.0 소스의 Android `versionCode`는 **12**(1.7.0의 9보다 높음)이며, 네이티브 설치 파일은 CI에서만 만들어집니다. v1.5.0의 이전 빌드 파일과
