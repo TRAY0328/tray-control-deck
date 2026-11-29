@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TrayControlDeck.Host</AssemblyName>
+    <RootNamespace>TrayDeck.Host</RootNamespace>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <FileVersion>2.1.0.0</FileVersion>
+    <Product>TRAY Control Deck</Product>
+    <Company>TRAY</Company>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TrayDeck.Core\TrayDeck.Core.csproj" />
+    <ProjectReference Include="..\TrayDeck.Platform.Unix\TrayDeck.Platform.Unix.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Browser Studio: the very same HTML/CSS/JS the Windows Studio shows (served with connect-src 'self') -->
+    <Content Include="..\TrayDeck.Studio\ui\**\*.*" Exclude="..\TrayDeck.Studio\ui\**\*.map" Link="studio\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\themes\runtime\themefx.js;..\..\..\themes\runtime\themefx.css" Link="studio\fx\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\shared\ui\patch-notes.js;..\..\..\shared\ui\patch-notes.css" Link="studio\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Installable web deck (iPhone/iPad PWA and any browser) -->
+    <Content Include="..\..\..\shared\webdeck\**\*.*" Link="webdeck\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

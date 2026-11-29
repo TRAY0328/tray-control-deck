@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<title>TRAY Control Deck</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TRAY Deck">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0e1a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png" sizes="192x192">
+<link rel="stylesheet" href="deck.css">
+<script type="module" src="deck.js"></script>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<section id="boot" class="screen">
+  <div class="mark"><b></b><b></b><b></b><b></b></div>
+  <h1>TRAY CONTROL DECK</h1>
+  <p id="bootMsg">…</p>
+</section>
+<section id="pair" class="screen hidden"></section>
+<section id="deck" class="screen hidden">
+  <header id="top"></header>
+  <div id="pages"></div>
+  <nav id="dots"></nav>
+</section>
+<div id="toasts" aria-live="polite"></div>
+</body>
+</html>

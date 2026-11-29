@@ -1,0 +1,314 @@
+{
+  "presets": [
+    {
+      "id": "smart-home",
+      "name": "SMART HOME",
+      "author": "TRAY",
+      "category": "home",
+      "names": {
+        "ko": "스마트홈",
+        "en": "SMART HOME",
+        "ja": "スマートホーム",
+        "zh-CN": "智能家居"
+      },
+      "description": "Room lights, all-off, PC wake, goodnight and a live PC gauge.",
+      "descriptions": {
+        "ko": "거실·방 조명, 전체 끄기, PC 켜기, 굿나잇과 PC 계기판. Home Assistant 서비스는 Studio에서 주소를 지정합니다.",
+        "ja": "リビング・寝室の照明、全消灯、PC 起動、おやすみと PC 計器。Home Assistant は Studio でアドレスを設定します。",
+        "zh-CN": "客厅/卧室灯、全关、唤醒电脑、晚安与电脑仪表。Home Assistant 地址在 Studio 中设置。"
+      },
+      "tags": [
+        "smarthome",
+        "lights",
+        "goodnight"
+      ],
+      "downloads": 0,
+      "profile": {
+        "schemaVersion": 1,
+        "profileId": "preset-home",
+        "revision": 0,
+        "name": "SMART HOME",
+        "homePageId": "main",
+        "loopPages": false,
+        "settings": {
+          "animationLevel": "standard",
+          "showStatusBar": true,
+          "autoHideStatusBar": false,
+          "showRtt": true,
+          "longPressMs": 500,
+          "doubleTapMs": 280,
+          "haptics": true,
+          "reduceMotion": false,
+          "performance": "auto",
+          "audioReactive": "pc",
+          "mpRiskThreshold": 2
+        },
+        "ambient": {
+          "enabled": true,
+          "timeoutSec": 600,
+          "mode": "clock",
+          "themeId": "aurora"
+        },
+        "pages": [
+          {
+            "pageId": "main",
+            "name": "HOME",
+            "order": 0,
+            "themeId": "aurora",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "sh-living",
+                "kind": "action",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "거실",
+                "iconRef": "home",
+                "style": {
+                  "accent": "#5b8cff"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-living"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sh-room",
+                "kind": "action",
+                "row": 0,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "방",
+                "iconRef": "moon",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-room"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sh-alloff",
+                "kind": "action",
+                "row": 0,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "전체 끄기",
+                "iconRef": "power",
+                "style": {
+                  "accent": "#ff5a64"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-alloff"
+                  }
+                },
+                "debounceMs": 250,
+                "haptic": {
+                  "pattern": "warning",
+                  "intensity": 1
+                }
+              },
+              {
+                "tileId": "sh-temp",
+                "kind": "sensor",
+                "row": 1,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "실내 온도",
+                "iconRef": "thermometer",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "sensor": {
+                  "sensorIds": [
+                    "cpu.temp.package"
+                  ],
+                  "display": "gauge",
+                  "min": 0,
+                  "max": 100
+                }
+              },
+              {
+                "tileId": "sh-pc",
+                "kind": "action",
+                "row": 1,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "PC 켜기",
+                "iconRef": "power",
+                "style": {
+                  "accent": "#37d58a"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-pc"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sh-gn",
+                "kind": "action",
+                "row": 1,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "굿나잇",
+                "iconRef": "moon",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-gn"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "sh-dash",
+                "kind": "dashboard",
+                "row": 2,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 3,
+                "label": "",
+                "iconRef": "activity",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "dashboard": {
+                  "windowSec": 60,
+                  "countUp": true,
+                  "items": [
+                    {
+                      "sensorId": "cpu.usage.total",
+                      "label": "CPU",
+                      "unit": "%",
+                      "style": "line",
+                      "min": 0,
+                      "max": 100
+                    },
+                    {
+                      "sensorId": "mem.load",
+                      "label": "RAM",
+                      "unit": "%",
+                      "style": "bar",
+                      "min": 0,
+                      "max": 100
+                    }
+                  ]
+                }
+              },
+              {
+                "tileId": "sh-music",
+                "kind": "action",
+                "row": 2,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "음악",
+                "iconRef": "music",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "sh-music"
+                  }
+                },
+                "debounceMs": 250
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "actionId": "sh-living",
+            "type": "smarthome.ha",
+            "name": "Living room lights",
+            "args": {
+              "service": "light.turn_on",
+              "entity": "light.living_room"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sh-room",
+            "type": "smarthome.ha",
+            "name": "Bedroom lights",
+            "args": {
+              "service": "light.turn_on",
+              "entity": "light.bedroom"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sh-alloff",
+            "type": "smarthome.ha",
+            "name": "All lights off",
+            "args": {
+              "service": "light.turn_off",
+              "entity": "all"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sh-pc",
+            "type": "pc.wake",
+            "name": "Wake PC",
+            "args": {},
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sh-gn",
+            "type": "system.goodnight",
+            "name": "Goodnight",
+            "args": {
+              "shutdownMin": 0
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "sh-music",
+            "type": "media.play",
+            "name": "Play music",
+            "args": {},
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          }
+        ],
+        "macros": [],
+        "rules": [],
+        "alerts": [],
+        "themes": []
+      }
+    }
+  ]
+}

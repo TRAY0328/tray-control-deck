@@ -1,0 +1,371 @@
+{
+  "presets": [
+    {
+      "id": "music-studio",
+      "name": "MUSIC STUDIO",
+      "author": "TRAY",
+      "category": "music",
+      "names": {
+        "ko": "음악 제작",
+        "en": "MUSIC STUDIO",
+        "ja": "音楽制作",
+        "zh-CN": "音乐制作"
+      },
+      "description": "Record, play, metronome, count-in and master fader for a DAW session.",
+      "descriptions": {
+        "ko": "DAW 녹음·재생·메트로놈·카운트인과 마스터 페이더를 태블릿에 배치합니다.",
+        "ja": "DAW の録音・再生・メトロノーム・カウントインとマスターフェーダーをタブレットに配置します。",
+        "zh-CN": "把 DAW 的录音、播放、节拍器、预备拍与主推子放到平板上。"
+      },
+      "tags": [
+        "music",
+        "daw",
+        "record",
+        "studio"
+      ],
+      "downloads": 0,
+      "profile": {
+        "schemaVersion": 1,
+        "profileId": "preset-music",
+        "revision": 0,
+        "name": "MUSIC STUDIO",
+        "homePageId": "main",
+        "loopPages": false,
+        "settings": {
+          "animationLevel": "standard",
+          "showStatusBar": true,
+          "autoHideStatusBar": false,
+          "showRtt": true,
+          "longPressMs": 500,
+          "doubleTapMs": 280,
+          "haptics": true,
+          "reduceMotion": false,
+          "performance": "auto",
+          "audioReactive": "pc",
+          "mpRiskThreshold": 2
+        },
+        "ambient": {
+          "enabled": true,
+          "timeoutSec": 600,
+          "mode": "media",
+          "themeId": "vapor-waves"
+        },
+        "pages": [
+          {
+            "pageId": "main",
+            "name": "STUDIO",
+            "order": 0,
+            "themeId": "vapor-waves",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "mu-rec",
+                "kind": "action",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 2,
+                "colSpan": 2,
+                "label": "녹음",
+                "iconRef": "record",
+                "style": {
+                  "accent": "#ff5a64"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-rec"
+                  }
+                },
+                "debounceMs": 250,
+                "haptic": {
+                  "pattern": "warning",
+                  "intensity": 1
+                }
+              },
+              {
+                "tileId": "mu-play",
+                "kind": "action",
+                "row": 0,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "재생",
+                "iconRef": "play",
+                "style": {
+                  "accent": "#37d58a"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-play"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-stop",
+                "kind": "action",
+                "row": 0,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "정지",
+                "iconRef": "stop",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-stop"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-metro",
+                "kind": "action",
+                "row": 0,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "메트로놈",
+                "iconRef": "clock",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-metro"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-undo",
+                "kind": "action",
+                "row": 1,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "실행 취소",
+                "iconRef": "undo",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-undo"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-save",
+                "kind": "action",
+                "row": 1,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "저장",
+                "iconRef": "save",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-save"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-count",
+                "kind": "action",
+                "row": 1,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "카운트인",
+                "iconRef": "timer",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-count"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-vol",
+                "kind": "slider",
+                "row": 2,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 3,
+                "label": "마스터",
+                "iconRef": "volume",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "control": {
+                  "target": "audio.master",
+                  "min": 0,
+                  "max": 100,
+                  "step": 1
+                }
+              },
+              {
+                "tileId": "mu-mute",
+                "kind": "action",
+                "row": 2,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "음소거",
+                "iconRef": "mute",
+                "style": {
+                  "accent": "#ff5a64"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "mu-mute"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "mu-note",
+                "kind": "note",
+                "row": 2,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "아이디어",
+                "iconRef": "note",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "widget": {
+                  "text": "# hook\n- 4마디\n- 92 BPM",
+                  "align": "left"
+                }
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "actionId": "mu-rec",
+            "type": "keyboard.hotkey",
+            "name": "Record (R)",
+            "args": {
+              "keys": [
+                "R"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-play",
+            "type": "keyboard.hotkey",
+            "name": "Play (Space)",
+            "args": {
+              "keys": [
+                "SPACE"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-stop",
+            "type": "keyboard.hotkey",
+            "name": "Stop",
+            "args": {
+              "keys": [
+                "SPACE"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-metro",
+            "type": "keyboard.hotkey",
+            "name": "Metronome (C)",
+            "args": {
+              "keys": [
+                "C"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-undo",
+            "type": "keyboard.hotkey",
+            "name": "Undo",
+            "args": {
+              "keys": [
+                "CTRL",
+                "Z"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-save",
+            "type": "keyboard.hotkey",
+            "name": "Save",
+            "args": {
+              "keys": [
+                "CTRL",
+                "S"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-count",
+            "type": "keyboard.hotkey",
+            "name": "Count-in",
+            "args": {
+              "keys": [
+                "SHIFT",
+                "R"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "mu-mute",
+            "type": "audio.master.mute",
+            "name": "Mute",
+            "args": {
+              "mode": "toggle"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          }
+        ],
+        "macros": [],
+        "rules": [],
+        "alerts": [],
+        "themes": []
+      }
+    }
+  ]
+}

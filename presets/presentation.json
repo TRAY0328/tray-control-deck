@@ -1,0 +1,418 @@
+{
+  "presets": [
+    {
+      "id": "presentation",
+      "name": "PRESENTATION",
+      "author": "TRAY",
+      "category": "present",
+      "names": {
+        "ko": "발표 리모트",
+        "en": "PRESENTATION",
+        "ja": "プレゼンリモート",
+        "zh-CN": "演示遥控"
+      },
+      "description": "Slide keys, black/white screens, laser click and a 10-minute talk timer.",
+      "descriptions": {
+        "ko": "슬라이드 이동·검은/흰 화면·레이저 클릭과 10분 발표 타이머. 에어마우스의 레이저 포인터와 함께 쓰세요.",
+        "ja": "スライド移動・黒/白画面・レーザークリックと10分タイマー。エアマウスのレーザーポインターと併用できます。",
+        "zh-CN": "翻页、黑屏/白屏、激光点击与10分钟计时器，配合空中鼠标的激光笔使用。"
+      },
+      "tags": [
+        "presentation",
+        "slides",
+        "timer",
+        "laser"
+      ],
+      "downloads": 0,
+      "profile": {
+        "schemaVersion": 1,
+        "profileId": "preset-present",
+        "revision": 0,
+        "name": "PRESENTATION",
+        "homePageId": "main",
+        "loopPages": false,
+        "settings": {
+          "animationLevel": "standard",
+          "showStatusBar": true,
+          "autoHideStatusBar": false,
+          "showRtt": true,
+          "longPressMs": 500,
+          "doubleTapMs": 280,
+          "haptics": true,
+          "reduceMotion": false,
+          "performance": "auto",
+          "audioReactive": "pc",
+          "mpRiskThreshold": 2
+        },
+        "ambient": {
+          "enabled": true,
+          "timeoutSec": 300,
+          "mode": "clock",
+          "themeId": "mono-minimal"
+        },
+        "pages": [
+          {
+            "pageId": "main",
+            "name": "PRESENT",
+            "order": 0,
+            "themeId": "mono-minimal",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "pr-prev",
+                "kind": "action",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 2,
+                "colSpan": 2,
+                "label": "이전",
+                "iconRef": "arrow-left",
+                "style": {
+                  "accent": "#5b8cff"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-prev"
+                  }
+                },
+                "debounceMs": 250,
+                "haptic": {
+                  "pattern": "light",
+                  "intensity": 0.7
+                }
+              },
+              {
+                "tileId": "pr-next",
+                "kind": "action",
+                "row": 0,
+                "col": 2,
+                "rowSpan": 2,
+                "colSpan": 2,
+                "label": "다음",
+                "iconRef": "arrow-right",
+                "style": {
+                  "accent": "#37d58a"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-next"
+                  }
+                },
+                "debounceMs": 250,
+                "haptic": {
+                  "pattern": "light",
+                  "intensity": 0.7
+                }
+              },
+              {
+                "tileId": "pr-start",
+                "kind": "action",
+                "row": 0,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "시작",
+                "iconRef": "play",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-start"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-laser",
+                "kind": "action",
+                "row": 1,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "레이저",
+                "iconRef": "target",
+                "style": {
+                  "accent": "#ff5a64"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-laser"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-black",
+                "kind": "action",
+                "row": 2,
+                "col": 0,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "검은 화면",
+                "iconRef": "monitor",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-black"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-white",
+                "kind": "action",
+                "row": 2,
+                "col": 1,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "흰 화면",
+                "iconRef": "monitor",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-white"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-end",
+                "kind": "action",
+                "row": 2,
+                "col": 4,
+                "rowSpan": 1,
+                "colSpan": 1,
+                "label": "발표 끝",
+                "iconRef": "stop",
+                "style": {
+                  "accent": "#ff7a45"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-end"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-note",
+                "kind": "note",
+                "row": 2,
+                "col": 2,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "메모",
+                "iconRef": "note",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "widget": {
+                  "text": "# 이번 슬라이드\n- 핵심 한 문장\n- 다음: 데모",
+                  "align": "left"
+                }
+              }
+            ]
+          },
+          {
+            "pageId": "timer",
+            "name": "TIMER",
+            "order": 1,
+            "themeId": "zen-garden",
+            "grid": {
+              "columns": 5,
+              "rows": 3
+            },
+            "tiles": [
+              {
+                "tileId": "pr-timer",
+                "kind": "timer",
+                "row": 0,
+                "col": 0,
+                "rowSpan": 3,
+                "colSpan": 3,
+                "label": "발표 타이머",
+                "iconRef": "clock",
+                "style": {},
+                "bindings": {},
+                "debounceMs": 250,
+                "widget": {
+                  "timerMode": "countdown",
+                  "durationSec": 600
+                }
+              },
+              {
+                "tileId": "pr-prev2",
+                "kind": "action",
+                "row": 0,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "이전",
+                "iconRef": "arrow-left",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-prev"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-next2",
+                "kind": "action",
+                "row": 1,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "다음",
+                "iconRef": "arrow-right",
+                "style": {
+                  "accent": "#37d58a"
+                },
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-next"
+                  }
+                },
+                "debounceMs": 250
+              },
+              {
+                "tileId": "pr-home",
+                "kind": "action",
+                "row": 2,
+                "col": 3,
+                "rowSpan": 1,
+                "colSpan": 2,
+                "label": "홈",
+                "iconRef": "home",
+                "style": {},
+                "bindings": {
+                  "tap": {
+                    "actionId": "pr-home"
+                  }
+                },
+                "debounceMs": 250
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "actionId": "pr-prev",
+            "type": "keyboard.hotkey",
+            "name": "Previous slide",
+            "args": {
+              "keys": [
+                "LEFT"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-next",
+            "type": "keyboard.hotkey",
+            "name": "Next slide",
+            "args": {
+              "keys": [
+                "RIGHT"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-start",
+            "type": "keyboard.hotkey",
+            "name": "Start slideshow",
+            "args": {
+              "keys": [
+                "F5"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-end",
+            "type": "keyboard.hotkey",
+            "name": "End slideshow",
+            "args": {
+              "keys": [
+                "ESC"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-black",
+            "type": "keyboard.hotkey",
+            "name": "Black screen",
+            "args": {
+              "keys": [
+                "B"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-white",
+            "type": "keyboard.hotkey",
+            "name": "White screen",
+            "args": {
+              "keys": [
+                "W"
+              ]
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-laser",
+            "type": "mouse.click",
+            "name": "Laser click",
+            "args": {
+              "button": "left"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          },
+          {
+            "actionId": "pr-home",
+            "type": "deck.page",
+            "name": "Home",
+            "args": {
+              "pageId": "main"
+            },
+            "enabled": true,
+            "riskClass": "low",
+            "confirm": false,
+            "countdownSec": 0
+          }
+        ],
+        "macros": [],
+        "rules": [],
+        "alerts": [],
+        "themes": []
+      }
+    }
+  ]
+}

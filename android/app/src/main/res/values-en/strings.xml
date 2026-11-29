@@ -1,0 +1,4 @@
+<resources>
+    <string name="scan_hint">Fit the QR code from PC Studio inside the square</string>
+    <string name="cancel">Cancel</string>
+</resources>
