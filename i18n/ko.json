@@ -251,6 +251,7 @@
   "deck.edit.save": "저장",
   "deck.edit.saved": "저장했습니다 (r{revision})",
   "deck.edit.saving": "저장 중",
+  "deck.edit.reviewed": "안전을 위해 PC에서 승인하지 않은 실행 동작 {count}개를 꺼 두었습니다. PC Studio에서 검토하세요.",
   "deck.edit.savingBody": "PC에서 검증한 뒤 새 리비전으로 반영합니다.",
   "deck.edit.stale": "PC에서 조작대가 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.",
   "deck.edit.swipeDown": "아래로 스와이프",

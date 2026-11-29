@@ -143,6 +143,11 @@ public sealed class PresetStore
                         tl.Bindings.Remove(key);
             foreach (var m in p.Macros)
                 m.Steps?.RemoveAll(s => s.ActionId is { } aid && ids.Contains(aid));
+            // A rule that pointed at a removed program would fail validation and, worse, hint at what was removed.
+            p.Rules.RemoveAll(r => r.Actions.Any(ra => ra.Type == "action.run" && ra.ActionId is { } rid && ids.Contains(rid)) &&
+                                    r.Actions.All(ra => ra.Type != "deck.page.select" && ra.Type != "notify" && ra.Type != "macro.run"));
+            foreach (var r in p.Rules)
+                r.Actions.RemoveAll(ra => ra.Type == "action.run" && ra.ActionId is { } rid && ids.Contains(rid));
             blocked.AddRange(removed.Select(a => a.Type));
             warnings.Add($"removed {removed.Count} privileged action(s) a community preset may not ship: {string.Join(", ", removed.Select(a => a.Type).Distinct())}");
         }
@@ -154,6 +159,13 @@ public sealed class PresetStore
             if (info is null) { warnings.Add($"unknown action type {a.Type} (kept disabled)"); a.Enabled = false; continue; }
             if (info.Risk == RiskClass.High) { a.Confirm = true; if (a.CountdownSec < 3) a.CountdownSec = 3; }
         }
+
+        // v2.1.1 (GHSA-h4w9-3j3q-g597): a community deck may lay out buttons; it may not arrive with programs,
+        // URLs, webhooks or Home Assistant calls ready to run, nor with automation that fires them by itself.
+        var sanitized = ProfileSanitizer.SanitizeImport(p);
+        foreach (var name in sanitized.DisabledActions) warnings.Add($"'{name}' is off until you review it on the PC");
+        foreach (var name in sanitized.DisabledRules) warnings.Add($"automation '{name}' is off until you review it on the PC");
+        foreach (var name in sanitized.DroppedSteps) warnings.Add($"a program step inside macro '{name}' was removed");
 
         // Fresh identity: importing twice must not merge two decks into one.
         p.ProfileId = "p" + Guid.NewGuid().ToString("N")[..10];

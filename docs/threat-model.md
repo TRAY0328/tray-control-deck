@@ -15,3 +15,16 @@
 | 공용 인터넷 노출 | 사설/링크로컬/루프백 원본만 허용(미들웨어), 방화벽 규칙은 개인 프로필·로컬 서브넷, UPnP 없음 | (설계) |
 
 잔여 위험: 같은 LAN의 공격자가 WOL 매직 패킷을 보낼 수 있음(WOL 특성). 상호 TLS는 사용하지 않으며 인증은 토큰 기반. 서명되지 않은 Windows 설치 파일.
+
+## v2.1.1 — `Verba et Acta` 비공개 제보 5건과 방어
+
+| 제보 | 공격 | 방어 (구현 위치) | 회귀 시험 (`DeckV211SecurityTests`) |
+|---|---|---|---|
+| `/deck/`·`/studio/` 임의 파일 읽기 | 인증 없이 `../`, `C:\`, `\\UNC`, `%2e%2e`, 심볼릭 링크로 루트 밖 파일 요청 | `PathGuard.ResolveUnderRoot`(상대 경로만·`GetFullPath`·루트 접두사·`RealPath`로 링크 해소) — `DeckServer.Web`의 모든 정적 경로 | `StaticRouteRefusesEveryEscapeShape`, `...ASymlinkThatLeavesTheFolder`, `StaticRoutesCannotEscape` |
+| GHSA-fh2c-vcjp-wrmf | 로컬 악성 프로세스·크로스 사이트 요청·DNS 리바인딩으로 호스트에서 프로그램 실행 | 부팅별 `StudioToken`(메모리 전용) + meta/HttpOnly SameSite=Strict 쿠키, `StudioGuard.Check`(루프백·Host·토큰·Origin/Referer), JSON Content-Type 요구 | `StudioApiNeedsTheToken`, `...RefusesCrossSiteAndRebinding`, `...AcceptsTheServedPage`, `StudioTokenAndHostRulesAreExact` |
+| GHSA-8275-4jj2-3g5q | 페어링 기기가 `profile.edit`로 새 프로그램·자동화를 심어 PC에서 실행 | `ProfileSanitizer.Neutralize`(승인된 실행 액션 지문만 유지, 나머지 `enabled=false`+`requiresReview`, 규칙 `needsReview`, 매크로 인라인 단계 제거) | `DeviceEditCannotInjectPrograms`, `DeviceEditKeepsApprovedProgram`, `MacroInlineProgramStepsAreDropped` |
+| GHSA-h4w9-3j3q-g597 | 가져온 덱·백업·프리셋이 실행 동작·자동화를 켠 채 유지 | `ProfileSanitizer.SanitizeImport` — `ProfilePackage.Import`, `DeckBackup.Prepare`, `PresetStore.ToProfile`, `EngineHost.PresetApply` | `DeckBackupImportIsNeutralized`, `PresetImportIsNeutralized`, `ProfilePackageImportIsNeutralized` |
+| GHSA-g4vg-5m3q-jh2x | 프로필이 지정한 URL로 저장된 Home Assistant 토큰 전송 | `NetworkActions.SameServer`(scheme·host·port·경로 접두사 일치) + 설정 주소로만 전송, `ha.token` 외 키 거부, 리다이렉트 미추적 | `HomeAssistantServerMatchIsStrict`, `...TokenStaysOnTheConfiguredServer`, `...DoesNotFollowRedirects` |
+
+**잔여 위험**: Studio 토큰은 엔진 프로세스 메모리에만 있으므로 엔진을 재시작하면 열려 있던 Studio 탭은 새로 고침 전까지
+403을 받습니다(의도). 기기가 새 실행 액션을 보내면 화면에 남지만 꺼진 채이며, 사용자가 Studio에서 직접 켜야 실행됩니다.

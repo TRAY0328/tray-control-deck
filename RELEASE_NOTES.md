@@ -1,3 +1,18 @@
+# TRAY Control Deck v2.1.1 릴리스 노트 (보안 패치)
+
+> **2026-11-29** — 외부 감사 `Verba et Acta`의 비공개 제보 5건을 모두 고쳤습니다. 자세한 내용은 `CHANGELOG.md`의
+> "2.1.1"과 `docs/RELEASE_NOTES_EN.md`를 보세요.
+>
+> - `/deck/`·`/studio/` 정적 경로의 인증 없는 임의 파일 읽기(루트·UNC·인코딩·심볼릭 링크 우회)를 `PathGuard.ResolveUnderRoot`로
+>   차단했습니다.
+> - `/api/studio`는 이제 부팅마다 새로 만드는 Studio 토큰 + Host/Origin 검증 없이는 아무 요청도 받지 않습니다(CSRF·DNS
+>   리바인딩 차단).
+> - 페어링된 기기의 `profile.edit`는 PC가 이미 승인한 실행 동작만 유지하고, 새 프로그램·자동화는 꺼 둔 채 검토 대기로
+>   저장합니다.
+> - 프로필 가져오기·덱 백업·프리셋·공유 코드는 실행 동작과 자동화를 모두 끈 채 들어옵니다.
+> - `smarthome.ha`의 저장된 토큰은 Studio에서 설정한 Home Assistant 주소로만 전송됩니다(리다이렉트 미추적).
+> - 버전 `2.1.1`, Android `versionCode 13`, 웹 번들 `tray-deck-web-bundle-2.1.1.zip` (`minNativeVersion 2.1.1`).
+
 # TRAY Control Deck v2.1.0 릴리스 노트
 
 > **수정 2 (2026-11-29)** — OTA 번들 내려받기 실패를 고쳤고, PC가 자기 소스를 직접 빌드해 교체·재시작하며, 그 APK를

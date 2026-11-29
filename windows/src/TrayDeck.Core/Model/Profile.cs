@@ -239,6 +239,11 @@ public sealed class ActionDef
     public string RiskClass { get; set; } = Model.RiskClass.Low;
     public bool Confirm { get; set; }
     public int CountdownSec { get; set; }
+    /// <summary>
+    /// v2.1.1: set when a device edit or an imported deck carried this host-execution action but the PC has not approved
+    /// it. The action stays on the deck for the user to inspect, but is disabled until Studio marks it reviewed.
+    /// </summary>
+    public bool RequiresReview { get; set; }
 }
 
 public sealed class MacroDef

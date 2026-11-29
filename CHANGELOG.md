@@ -1,5 +1,81 @@
 # CHANGELOG
 
+## 2.1.1 — 2026-11-29 (보안 패치: `Verba et Acta` 비공개 제보 5건)
+
+**외부 감사의 비공개 제보 5건을 모두 패치했습니다 — 인증 없이 PC의 파일을 읽던 정적 파일 경로, 인증·CSRF 없이
+열려 있던 Studio API, 페어링된 기기가 프로필에 프로그램을 심어 실행하던 경로, 가져온 덱이 실행 동작·자동화를 켠 채
+들어오던 문제, 저장된 Home Assistant 토큰을 프로필이 지정한 임의 URL로 보내던 문제. 감사·재현·책임 있는 공개
+절차를 지켜 주신 `Verba et Acta`에 감사드립니다.**
+
+네이티브는 `versionCode 13` / `versionName 2.1.1`입니다. 프로토콜 v1은 그대로이며, 기존 페어링과 조작대는
+마이그레이션 없이 동작합니다.
+
+### 1. 인증 없는 임의 파일 읽기 — `/deck/`, `/studio/` (High)
+- `DeckServer.Web`의 정적 경로가 `..` 문자열만 검사하고 `Path.Combine`에 그대로 넘겨, `C:\...`·`/etc/passwd`·
+  `\\UNC\...`·URL 인코딩(`%2e%2e`, `%2f`, `%5c`)·드라이브 상대 경로가 루트를 벗어날 수 있었습니다.
+- `PathGuard.ResolveUnderRoot(root, relative)`를 추가해 **상대 경로만** 받고, 절대·드라이브·UNC·장치 경로·`..`·
+  남은 `%` 이스케이프를 모두 거부한 뒤 `Path.GetFullPath` 결과가 정규화된 루트 접두사 안(`Path.EndsInDirectorySeparator`
+  보장, Windows는 `OrdinalIgnoreCase`)인지 확인합니다. 심볼릭 링크는 `PathGuard.RealPath`가 경로 구성 요소마다
+  `ResolveLinkTarget(true)`로 실제 대상을 풀어, 루트 밖을 가리키는 링크도 404로 끝냅니다.
+- `/studio/`, `/studio/{**file}`, `/deck/`, `/deck/{**file}`이 모두 이 가드를 통과하며, 404는 요청 경로를 되돌려
+  주지 않습니다.
+
+### 2. `/api/studio` 인증·CSRF 부재 (GHSA-fh2c-vcjp-wrmf, High)
+- 루프백 IP만 확인해, 브라우저의 크로스 사이트 요청(CSRF)과 DNS 리바인딩으로 호스트 PC에서 임의 프로그램을
+  실행할 수 있었습니다.
+- 부팅마다 새로 만드는 32바이트 **Studio 토큰**(`StudioGuard.NewToken`, 메모리에만 존재)을 도입했습니다. 엔진이
+  `/studio/`를 서빙할 때 ① HTML `<meta name="tray-studio-token">`(CSP가 인라인 스크립트를 막으므로 meta 사용)과
+  ② `HttpOnly; SameSite=Strict` 쿠키로 전달하고, 페이지 JS(`core.js`)는 `X-Tray-Studio-Token` 헤더와
+  `EventSource`의 `?t=` 쿼리로 함께 보냅니다.
+- 요청마다 **루프백 피어 + Host 헤더(이 PC의 이름·루프백·LAN 주소 + 포트) + 토큰 + Origin/Referer(있으면 같은
+  머신만)** 네 가지를 모두 확인합니다(`StudioGuard.Check`). 다른 사이트의 Origin, 리바인딩된 Host, 토큰 없는
+  요청은 403이며, JSON이 아닌 Content-Type은 415입니다.
+- `/api/studio/events`(SSE)도 같은 검사를 받고, `?t=` 토큰은 SSE에서만 허용됩니다.
+
+### 3. 페어링 기기가 프로필을 바꿔 프로그램 실행 (GHSA-8275-4jj2-3g5q, High)
+- `profile.edit`가 기기가 보낸 프로필을 그대로 검증·커밋해, 새 `script.run`/`app.launch`/`url.open`/`net.*`/
+  `smarthome.ha` 액션과 그 액션을 부르는 자동화 규칙을 PC에 심을 수 있었습니다.
+- `ProfileSanitizer`를 추가했습니다. **PC가 이미 승인한 실행 액션**(타입 + 정규화된 인자 지문 일치)은 그대로 두고,
+  새로 생기거나 인자가 바뀐 실행 액션은 `enabled=false` + `requiresReview=true`로 끕니다. 기기가 보낸 규칙도
+  기존 승인 규칙과 지문이 다르면 `enabled=false`, `needsReview=true`, `allowHighRisk=false`가 됩니다. 매크로에
+  직접 박힌 실행 단계는 제거하고, 결과를 `review[]`로 기기에 돌려줍니다(태블릿은 `deck.edit.reviewed` 문구로
+  안내). 실행 시도는 `ActionDisabled`로 거절됩니다.
+
+### 4. 가져온 덱·백업·프리셋이 실행 동작을 켠 채 유지 (GHSA-h4w9-3j3q-g597, High)
+- `.traydeck` 프로필 가져오기, 덱 백업 복원(`DeckBackup.Prepare`), 커뮤니티 프리셋(`PresetStore.ToProfile`),
+  프리셋 마켓·공유 코드(`EngineHost.PresetApply`)가 실행 동작과 자동화를 그대로 활성화했습니다.
+- 네 경로 모두 같은 `ProfileSanitizer`를 통과합니다. 가져온 덱의 **모든 실행 액션은 기본적으로 꺼진 채**
+  (`requiresReview`) 들어오고, 모든 자동화 규칙은 `enabled=false` + `needsReview=true`가 되며, 매크로의 인라인
+  실행 단계는 제거됩니다. 사용자가 Studio에서 검토·승인하기 전에는 아무것도 자동 실행되지 않습니다.
+
+### 5. `smarthome.ha`가 저장된 토큰을 임의 URL로 전송 (GHSA-g4vg-5m3q-jh2x, Moderate)
+- 액션/프로필의 `baseUrl`로 `Authorization: Bearer <저장된 HA 토큰>`을 보내, 프로필이 지정한 외부 서버로 토큰이
+  새어 나갈 수 있었습니다.
+- 저장된 토큰은 Studio에서 설정한 `ha.url`과 **scheme·host·port·경로 접두사가 정확히 일치**할 때만
+  (`NetworkActions.SameServer`) 사용되고, 요청은 설정된 주소로만 나갑니다. 토큰 설정 키도 `ha.token`만
+  허용합니다. HTTP 클라이언트는 리다이렉트를 따라가지 않으므로(`AllowAutoRedirect=false`) 3xx가 와도
+  Authorization 헤더가 다른 곳으로 재전송되지 않습니다.
+
+### 보안 회귀 테스트 (`windows/tests/TrayDeck.Tests/DeckV211SecurityTests.cs`, 16개)
+- 경로: 12가지 탈출 형태 + 심볼릭 링크 탈출 + 실제 HTTP 404(본문에 비밀 없음).
+- Studio API: 토큰 없음/틀림, 크로스 사이트 Origin, 리바인딩 Host, 외부 Referer, JSON 아님(415), 쿠키 경로,
+  SSE.
+- 기기 편집: 새 프로그램·변경된 승인 프로그램·자동화 주입이 꺼지고, 기존 승인 프로그램은 유지되며, 주입된
+  버튼이 `ActionDisabled`로 거절됨(플랫폼 실행 호출 0회).
+- 가져오기: `.traydeck`·백업·프리셋이 실행 동작/규칙을 끈 채 들어오고, 매크로 인라인 단계가 제거됨.
+- Home Assistant: 다른 서버로 0바이트, 설정 서버로 토큰 도착, 임의 설정 키 거부, 302 미추적(대상 서버 요청 0).
+
+전체 `dotnet test`(TrayDeck.Tests) **276/276 통과** — 기존 260개 + 보안 회귀 16개. `scripts/i18n-check.py`,
+`scripts/v18-render-check.py`, `scripts/v21-render-check.py`, `scripts/i18n-render-check.py`, `scripts/selfbuild-render-check.py`가
+모두 통과하고, 새 `scripts/studio-token-check.py`가 실제 Chromium에서 Studio 페이지가 토큰을 붙여 자기 API를 부르고
+JS 오류가 0인지 확인합니다(토큰 없이 호출하는 요청 0건).
+
+### 그 밖에
+- `ActionDef.requiresReview` 필드 추가(기존 JSON과 호환 — 없는 파일은 `false`).
+- i18n 4개 언어에 `deck.edit.reviewed` 추가(태블릿 편집·복원 시 꺼진 동작 수 안내).
+- 버전: `ProtocolInfo.AppVersion` 2.1.1, csproj 6종 2.1.1.0, `setup.nsi` 2.1.1, Android `versionCode 13` /
+  `2.1.1`, 웹 번들 `tray-deck-web-bundle-2.1.1.zip` (`minNativeVersion 2.1.1`).
+
 ## 2.1.0 — 2026-11-29 (수정 2: OTA 파일 잠금·PC 자체 빌드·APK 자동 적용)
 
 **"2.1.0 번들을 내려받으면 `실패: The process cannot access the file because it is being used by another process.`"를

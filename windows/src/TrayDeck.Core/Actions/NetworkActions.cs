@@ -195,14 +195,35 @@ public static class NetworkActions
     /// </summary>
     public static async Task<ActionOutcome> HomeAssistantAsync(ActionDef a, IDeckHostServices host, CancellationToken ct)
     {
-        var baseUrl = (a.Args["baseUrl"]?.ToString() ?? "").TrimEnd('/');
-        if (!AllowedUrl(baseUrl, false)) return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "http/https 주소만 허용됩니다");
+        var requested = (a.Args["baseUrl"]?.ToString() ?? "").TrimEnd('/');
+        var configured = host.Setting("ha.url")?.Trim().TrimEnd('/') ?? "";
+        var inlineToken = a.Args["token"]?.ToString();
+        var tokenSetting = a.Args["tokenSetting"]?.ToString();
+        string? token = inlineToken;
+        string baseUrl;
+        if (string.IsNullOrEmpty(inlineToken) && !string.IsNullOrEmpty(tokenSetting))
+        {
+            // v2.1.1 (GHSA-g4vg-5m3q-jh2x): only the Home Assistant token may be read this way, and it may only travel
+            // to the server the user configured in Studio — never to a URL a profile names.
+            if (!string.Equals(tokenSetting, "ha.token", StringComparison.Ordinal))
+                return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "허용되지 않은 토큰 설정입니다 (ha.token)");
+            token = host.Setting("ha.token");
+            if (string.IsNullOrEmpty(token)) return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "Home Assistant 토큰이 없습니다 (Studio › 설정)");
+            if (!AllowedUrl(configured, false))
+                return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "Home Assistant 주소가 설정되지 않았습니다 (Studio › 설정)");
+            if (requested.Length > 0 && !SameServer(configured, requested))
+                return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "저장된 Home Assistant 토큰은 설정한 서버로만 보낼 수 있습니다");
+            baseUrl = configured;
+        }
+        else
+        {
+            baseUrl = requested.Length > 0 ? requested : configured;
+            if (!AllowedUrl(baseUrl, false)) return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "http/https 주소만 허용됩니다");
+            if (string.IsNullOrEmpty(token)) return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "Home Assistant 토큰이 없습니다 (Studio › 설정)");
+        }
         var domain = a.Args["domain"]?.ToString();
         var service = a.Args["service"]?.ToString();
         if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(service)) return ActionOutcome.Fail(ErrorCodes.TargetNotFound, "domain과 service가 필요합니다");
-        var token = a.Args["token"]?.ToString();
-        if (string.IsNullOrEmpty(token) && a.Args["tokenSetting"]?.ToString() is { Length: > 0 } key) token = host.Setting(key);
-        if (string.IsNullOrEmpty(token)) return ActionOutcome.Fail(ErrorCodes.PermissionRequired, "Home Assistant 토큰이 없습니다 (Studio › 설정)");
         var body = new JsonObject();
         if (a.Args["entityId"]?.ToString() is { Length: > 0 } ent) body["entity_id"] = ent;
         if (a.Args["data"] is JsonObject extra) foreach (var (k, v) in extra) body[k] = v?.DeepClone();
@@ -222,6 +243,24 @@ public static class NetworkActions
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return ActionOutcome.Fail(ErrorCodes.ActionTimeout, "Home Assistant 응답 시간 초과"); }
         catch (HttpRequestException ex) { return ActionOutcome.Fail(ErrorCodes.NetworkUnreachable, ex.Message); }
+    }
+
+    /// <summary>
+    /// True when both URLs name the same Home Assistant server: identical scheme, host and port, and a path that sits
+    /// under the configured base path. An attacker's host, a look-alike port or a path that climbs out of the base all
+    /// come back false.
+    /// </summary>
+    public static bool SameServer(string configured, string requested)
+    {
+        if (!Uri.TryCreate(configured, UriKind.Absolute, out var c) || !Uri.TryCreate(requested, UriKind.Absolute, out var r)) return false;
+        if (!string.Equals(c.Scheme, r.Scheme, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(c.Host, r.Host, StringComparison.OrdinalIgnoreCase)) return false;
+        if (c.Port != r.Port) return false;
+        if (!string.Equals(c.UserInfo, r.UserInfo, StringComparison.Ordinal)) return false;
+        var cp = c.AbsolutePath.TrimEnd('/');
+        var rp = r.AbsolutePath.TrimEnd('/');
+        if (cp.Length == 0) return true;
+        return string.Equals(rp, cp, StringComparison.OrdinalIgnoreCase) || rp.StartsWith(cp + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Studio "test" for a Home Assistant URL/token without changing anything.</summary>

@@ -86,9 +86,13 @@ wv?.addEventListener('message', e => {
 // Two transports, one API: WebView2 postMessage on Windows, HTTP + server-sent events when the page is served by the
 // engine itself (Linux/macOS host or any browser). The engine answers both from the same handler table.
 const httpMode = !wv;
+// v2.1.1: the engine only answers /api/studio for the page it served — the token arrives in a meta tag (an HttpOnly
+// SameSite=Strict cookie rides along too). EventSource cannot set headers, so the stream carries the token in the query.
+const studioToken = (() => { try { return document.querySelector('meta[name="tray-studio-token"]')?.getAttribute('content') || ''; } catch { return ''; } })();
+const tokenHeaders = studioToken ? { 'x-tray-studio-token': studioToken } : {};
 if (httpMode && typeof EventSource !== 'undefined') {
   try {
-    const es = new EventSource('api/studio/events');
+    const es = new EventSource('/api/studio/events' + (studioToken ? '?t=' + encodeURIComponent(studioToken) : ''));
     es.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m && m.event) for (const fn of evtHandlers.get(m.event) || []) { try { fn(m.body); } catch (err) { console.error(err); } }
@@ -103,7 +107,7 @@ export function host(op, args = {}) {
       return Promise.resolve(op === 'dialog.save' ? null : []);
     }
     const id = ++seq;
-    return fetch('api/studio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, op, args }) })
+    return fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', ...tokenHeaders }, body: JSON.stringify({ id, op, args }) })
       .then(async r => {
         if (!r.ok) throw new Error(`${op}: HTTP ${r.status}`);
         const j = await r.json();

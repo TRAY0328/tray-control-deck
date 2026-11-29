@@ -118,6 +118,12 @@ public static partial class ProfilePackage
         }
         foreach (var r in profile.Rules)
             if (r.Enabled || !r.NeedsReview) { r.Enabled = false; r.NeedsReview = true; disabled.Add($"자동화 규칙 '{r.Name}'"); }
+        // v2.1.1 (GHSA-h4w9-3j3q-g597): the shared rule set covers what the ad-hoc list above does not — app.launch,
+        // url.open, media.open, net.*, smarthome.ha, macro steps — so nothing in an imported package is runnable
+        // until the user reviews it on this PC.
+        var sanitized = ProfileSanitizer.SanitizeImport(profile);
+        foreach (var name in sanitized.DisabledActions) disabled.Add($"액션 '{name}' — PC에서 검토 전까지 꺼 둠");
+        foreach (var name in sanitized.DroppedSteps) disabled.Add($"매크로 '{name}'의 실행 단계 제거");
         var missingApps = new List<string>();
         if (appInstalled != null)
             foreach (var a in profile.Actions.Where(a => a.Type == "app.launch"))

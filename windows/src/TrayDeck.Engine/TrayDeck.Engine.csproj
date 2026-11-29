@@ -11,9 +11,9 @@
     <RootNamespace>TrayDeck.Engine</RootNamespace>
     <ApplicationIcon>..\..\..\assets\icons\traydeck.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.1.0</Version>
-    <AssemblyVersion>2.1.0.0</AssemblyVersion>
-    <FileVersion>2.1.0.0</FileVersion>
+    <Version>2.1.1</Version>
+    <AssemblyVersion>2.1.1.0</AssemblyVersion>
+    <FileVersion>2.1.1.0</FileVersion>
     <Product>TRAY Control Deck</Product>
     <Company>TRAY</Company>
     <NoWarn>$(NoWarn);CA1416</NoWarn>

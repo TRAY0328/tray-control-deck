@@ -521,13 +521,19 @@ public sealed partial class EngineHost
         var result = PresetMarket.Apply(_active, incoming, mode);
         var draft = result.Profile;
         draft.Revision = _active.Revision;
+        // v2.1.1 (GHSA-h4w9-3j3q-g597): a share code from a stranger is an import like any other — a program action it
+        // carries is switched off until the user reviews it on the PC, even though the pages and buttons arrive intact.
+        var sanitized = ProfileSanitizer.Neutralize(draft, _active);
+        var notes = result.Notes.ToList();
+        notes.AddRange(sanitized.DisabledActions.Select(x => $"'{x}' is off until you review it on the PC"));
+        notes.AddRange(sanitized.DisabledRules.Select(x => $"automation '{x}' is off until you review it on the PC"));
         var applied = Apply(draft, $"market {(mode == "overwrite" ? "덮어쓰기" : "병합")}: {incoming.Name}");
         Audit.Add("profile", applied.ok ? "MARKET_APPLIED" : "MARKET_REJECTED", applied.ok ? "info" : "warning", $"{s.DeviceName}: {source} {mode}");
         Reply(s, b, new JsonObject
         {
             ["ok"] = applied.ok, ["mode"] = mode, ["source"] = source, ["revision"] = applied.revision,
             ["pages"] = draft.Pages.Count, ["pagesAdded"] = result.PagesAdded, ["actionsAdded"] = result.ActionsAdded, ["macrosAdded"] = result.MacrosAdded,
-            ["notes"] = new JsonArray(result.Notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+            ["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
             ["issues"] = new JsonArray(applied.issues.Where(i => i.Severity == "error").Take(8).Select(i => (JsonNode)JsonValue.Create(i.Message)!).ToArray()),
         });
     }
