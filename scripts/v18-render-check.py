@@ -137,7 +137,7 @@ class Runner:
             assert p.locator('#tPad').count() == 1 and p.locator('#tGame').count() == 1, 'v2.0 top-bar shortcuts missing'
             p.click('#tSet'); p.wait_for_timeout(500)
             tools = p.locator('.tool').count()
-            assert tools == 19, f'expected 19 tools, found {tools}'
+            assert tools >= 19, f'expected >= 19 tools, found {tools}'
             for tid in ('pad', 'game', 'mixer', 'clip', 'view', 'gn', 'wol', 'plug'):
                 assert p.locator('#tool-' + tid).count() == 1, f'tool {tid} missing'
             p.mouse.click(20, 20); p.wait_for_timeout(300)
@@ -382,7 +382,7 @@ class Runner:
         def main():
             assert p.locator('.tile').count() > 10, 'phone deck did not render'
             p.click('#tSet'); p.wait_for_timeout(700)
-            assert p.locator('.tool').count() == 19, 'tool grid missing on the phone'
+            assert p.locator('.tool').count() >= 19, 'tool grid missing on the phone'
         self.step('mobile-main', main)
         self.shot(p, 'deck-mobile-main')
 

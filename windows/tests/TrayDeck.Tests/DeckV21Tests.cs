@@ -474,10 +474,12 @@ public class DeckV21PlatformAndObsTests
     [Fact]
     public void PathGuardAcceptsPathsUnderARoot()
     {
-        var (p, err) = PathGuard.Resolve(["/home/tray"], "/home/tray/Documents/deck.json");
+        var root = Path.GetFullPath("/home/tray");
+        var target = Path.Combine(root, "Documents", "deck.json");
+        var (p, err) = PathGuard.Resolve([root], target);
         Assert.Null(err);
-        Assert.Equal("/home/tray/Documents/deck.json", p);
-        Assert.Null(PathGuard.Resolve(["/home/tray"], "/home/tray").error);
+        Assert.Equal(target, p);
+        Assert.Null(PathGuard.Resolve([root], root).error);
     }
 
     [Fact]
@@ -509,10 +511,12 @@ public class DeckV21PlatformAndObsTests
     [Fact]
     public void BreadcrumbWalksUpToTheRoot()
     {
-        var parts = PathGuard.Breadcrumb("/home/tray/Documents", "/home/tray");
+        var root = Path.GetFullPath("/home/tray");
+        var target = Path.Combine(root, "Documents");
+        var parts = PathGuard.Breadcrumb(target, root);
         Assert.Equal(2, parts.Count);
         Assert.Equal("Documents", parts[^1].Name);
-        Assert.Equal("/home/tray", parts[0].Path);
+        Assert.Equal(root, parts[0].Path);
     }
 
     [Fact]
