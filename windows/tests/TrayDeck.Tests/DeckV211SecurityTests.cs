@@ -130,6 +130,14 @@ public sealed class SecurityV211HostTests : IAsyncLifetime
         var css = await c.Http.GetAsync("/studio/app.css");
         Assert.True(css.StatusCode == HttpStatusCode.OK, "/studio/app.css -> " + (int)css.StatusCode);
         var deck = await c.Http.GetAsync("/deck/");
+        // The engine repoints the browser surfaces at the active bundle while it starts up, which can land after this
+        // fixture pointed them at its own files. Retry briefly so the check is about serving, not start-up ordering.
+        for (var attempt = 0; attempt < 12 && deck.StatusCode != HttpStatusCode.OK; attempt++)
+        {
+            await Task.Delay(200);
+            deck.Dispose();
+            deck = await c.Http.GetAsync("/deck/");
+        }
         Assert.True(deck.StatusCode == HttpStatusCode.OK, "/deck/ -> " + (int)deck.StatusCode);
 
         foreach (var raw in new[]
