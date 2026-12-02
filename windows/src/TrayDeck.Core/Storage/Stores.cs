@@ -221,20 +221,23 @@ public sealed class AssetStore
     }
 }
 
-public sealed record DeviceRecord(string DeviceId, string FriendlyName, string? Model, string CredentialHash, string PairedAt, string? RevokedAt, string? LastSeen, string? LastAddress);
+public sealed record DeviceRecord(string DeviceId, string FriendlyName, string? Model, string CredentialHash, string PairedAt, string? RevokedAt, string? LastSeen, string? LastAddress, string? E2eeSalt = null);
 
 public sealed class DeviceStore(Database db)
 {
-    public void Add(string id, string name, string? model, string credHash) =>
-        db.Exec("INSERT INTO devices(device_id,friendly_name,model,credential_hash,paired_at) VALUES($i,$n,$m,$c,$t) ON CONFLICT(device_id) DO UPDATE SET friendly_name=$n, model=$m, credential_hash=$c, paired_at=$t, revoked_at=NULL",
-            ("$i", id), ("$n", name), ("$m", model), ("$c", credHash), ("$t", Database.Now()));
-    public DeviceRecord? Get(string id) => db.Query("SELECT device_id,friendly_name,model,credential_hash,paired_at,revoked_at,last_seen,last_address FROM devices WHERE device_id=$i", Map, ("$i", id)).FirstOrDefault();
-    public List<DeviceRecord> List() => db.Query("SELECT device_id,friendly_name,model,credential_hash,paired_at,revoked_at,last_seen,last_address FROM devices ORDER BY paired_at DESC", Map);
-    public void Revoke(string id) => db.Exec("UPDATE devices SET revoked_at=$t, credential_hash='' WHERE device_id=$i", ("$t", Database.Now()), ("$i", id));
+    public void Add(string id, string name, string? model, string credHash, string? e2eeSalt = null) =>
+        db.Exec("INSERT INTO devices(device_id,friendly_name,model,credential_hash,paired_at,e2ee_salt) VALUES($i,$n,$m,$c,$t,$s) ON CONFLICT(device_id) DO UPDATE SET friendly_name=$n, model=$m, credential_hash=$c, paired_at=$t, e2ee_salt=COALESCE($s,e2ee_salt), revoked_at=NULL",
+            ("$i", id), ("$n", name), ("$m", model), ("$c", credHash), ("$t", Database.Now()), ("$s", e2eeSalt));
+    public DeviceRecord? Get(string id) => db.Query("SELECT device_id,friendly_name,model,credential_hash,paired_at,revoked_at,last_seen,last_address,e2ee_salt FROM devices WHERE device_id=$i", Map, ("$i", id)).FirstOrDefault();
+    public List<DeviceRecord> List() => db.Query("SELECT device_id,friendly_name,model,credential_hash,paired_at,revoked_at,last_seen,last_address,e2ee_salt FROM devices ORDER BY paired_at DESC", Map);
+    public void Revoke(string id) => db.Exec("UPDATE devices SET revoked_at=$t, credential_hash='', e2ee_salt=NULL WHERE device_id=$i", ("$t", Database.Now()), ("$i", id));
+    /// <summary>v2.2.0: gives an existing device (paired under 2.1.x) an E2EE salt on its next successful pair/rotate.</summary>
+    public void SetE2eeSalt(string id, string saltB64) => db.Exec("UPDATE devices SET e2ee_salt=$s WHERE device_id=$i", ("$s", saltB64), ("$i", id));
     public void Forget(string id) => db.Exec("DELETE FROM devices WHERE device_id=$i", ("$i", id));
     public void Seen(string id, string? addr) => db.Exec("UPDATE devices SET last_seen=$t, last_address=$a WHERE device_id=$i", ("$t", Database.Now()), ("$a", addr), ("$i", id));
     private static DeviceRecord Map(Microsoft.Data.Sqlite.SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3), r.GetString(4),
-        r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7));
+        r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7),
+        r.FieldCount > 8 && !r.IsDBNull(8) ? r.GetString(8) : null);
 }
 
 public static class LedgerState

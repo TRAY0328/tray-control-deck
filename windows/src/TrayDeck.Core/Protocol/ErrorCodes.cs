@@ -22,7 +22,8 @@ public static class ErrorCodes
         DiskFull = "DISK_FULL", SyncFailed = "SYNC_FAILED", MediaDecoderUnsupported = "MEDIA_DECODER_UNSUPPORTED",
         WolUnconfirmed = "WOL_UNCONFIRMED", InstallPrerequisiteMissing = "INSTALL_PREREQUISITE_MISSING",
         RequestConflict = "REQUEST_CONFLICT", ConfirmationRequired = "CONFIRMATION_REQUIRED", RemotePaused = "REMOTE_PAUSED",
-        ActionFailed = "ACTION_FAILED", Internal = "INTERNAL_ERROR";
+        ActionFailed = "ACTION_FAILED", Internal = "INTERNAL_ERROR",
+        E2eeRequired = "E2EE_REQUIRED", E2eeFailed = "E2EE_FAILED", E2eeState = "E2EE_STATE", RemoteDisabled = "REMOTE_DISABLED";
 
     private static readonly Dictionary<string, ErrorInfo> Map = new()
     {
@@ -63,6 +64,10 @@ public static class ErrorCodes
         [RemotePaused] = new(RemotePaused, "PC에서 원격 조작이 일시 중지되었습니다.", "PC 트레이 메뉴에서 원격 조작을 다시 켜 주세요.", false),
         [ActionFailed] = new(ActionFailed, "동작 실행에 실패했습니다.", "자세한 내용은 PC 로그를 확인해 주세요.", false),
         [Internal] = new(Internal, "내부 오류가 발생했습니다.", "PC 진단 로그를 확인해 주세요.", false),
+        [E2eeRequired] = new(E2eeRequired, "원격 연결에는 종단간 암호화가 필요합니다.", "앱을 2.2.0 이상으로 업데이트한 뒤 다시 연결해 주세요.", false),
+        [E2eeFailed] = new(E2eeFailed, "종단간 암호화 협상에 실패했습니다.", "PC와 기기의 페어링을 다시 하고, 두 화면의 확인 코드가 같은지 확인해 주세요.", true),
+        [E2eeState] = new(E2eeState, "암호화되지 않은 명령은 이 연결에서 허용되지 않습니다.", "연결을 다시 맺어 주세요.", false),
+        [RemoteDisabled] = new(RemoteDisabled, "PC에서 외부 원격 접속이 꺼져 있습니다.", "PC Studio의 원격 접속 카드에서 켜 주세요.", false),
     };
 
     /// <summary>en/ja/zh-CN text per code: (message, hint) for each language.</summary>
@@ -105,6 +110,10 @@ public static class ErrorCodes
         [RemotePaused] = ("Remote control is paused on the PC.", "Turn remote control back on from the PC tray menu.", "PC でリモート操作が一時停止されています。", "PC のトレイメニューでリモート操作を再度オンにしてください。", "电脑上的远程控制已暂停。", "请在电脑托盘菜单中重新开启远程控制。"),
         [ActionFailed] = ("The action failed.", "See the PC log for details.", "動作の実行に失敗しました。", "詳細は PC のログを確認してください。", "动作执行失败。", "详情请查看电脑日志。"),
         [Internal] = ("An internal error occurred.", "Check the PC diagnostics log.", "内部エラーが発生しました。", "PC の診断ログを確認してください。", "发生内部错误。", "请查看电脑诊断日志。"),
+        [E2eeRequired] = ("Remote connections require end-to-end encryption.", "Update the app to 2.2.0 or later and connect again.", "リモート接続にはエンドツーエンド暗号化が必要です。", "アプリを 2.2.0 以降に更新して再接続してください。", "远程连接需要端到端加密。", "请将应用更新到 2.2.0 以上并重新连接。"),
+        [E2eeFailed] = ("End-to-end encryption could not be negotiated.", "Pair again, then check that both screens show the same confirmation code.", "エンドツーエンド暗号化のネゴシエーションに失敗しました。", "再ペアリングし、両方の画面の確認コードが同じか確認してください。", "端到端加密协商失败。", "请重新配对，并确认两个屏幕的确认代码相同。"),
+        [E2eeState] = ("Unencrypted commands are not allowed on this link.", "Reconnect.", "暗号化されていないコマンドはこの接続では許可されません。", "再接続してください。", "此连接不允许未加密的命令。", "请重新连接。"),
+        [RemoteDisabled] = ("Remote access is turned off on the PC.", "Turn it on in the remote card in PC Studio.", "PC で外部リモート接続がオフです。", "PC Studio のリモートカードでオンにしてください。", "电脑上已关闭远程访问。", "请在 PC Studio 的远程卡片中开启。"),
     };
 
     /// <summary>Language codes accepted from a client (hello.locale). Anything else means Korean, the original.</summary>

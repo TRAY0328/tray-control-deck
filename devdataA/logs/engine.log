@@ -1,0 +1,5 @@
+{"timestamp":"2026-12-02T00:26:17.8339157Z","level":"info","component":"security","eventCode":"HOST_IDENTITY_CREATED","correlationId":null,"durationMs":null,"details":""}
+{"timestamp":"2026-12-02T00:26:18.2313634Z","level":"info","component":"engine","eventCode":"ENGINE_STARTED","correlationId":null,"durationMs":null,"details":"port=44004 host=workspace platform=dev-headless-linux profile=default rev=1"}
+{"timestamp":"2026-12-02T00:26:37.2294822Z","level":"info","component":"server","eventCode":"SESSION_AUTHENTICATED","correlationId":null,"durationMs":null,"details":"device=Web Deck ip=127.0.0.1"}
+{"timestamp":"2026-12-02T00:26:37.2501127Z","level":"info","component":"security","eventCode":"E2EE_ESTABLISHED","correlationId":null,"durationMs":null,"details":"device=Web Deck link=lan fp=73NTBBFC"}
+{"timestamp":"2026-12-02T00:26:39.4937331Z","level":"info","component":"server","eventCode":"SESSION_CLOSED","correlationId":null,"durationMs":null,"details":"Web Deck"}

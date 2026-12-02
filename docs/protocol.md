@@ -128,3 +128,44 @@ Linux/macOS 호스트는 `CAPABILITY_UNSUPPORTED`로 응답합니다.
 
 Protocol version stays **1**: every op is additive, and a v2.0.0 engine answers an unknown op with `INVALID_MESSAGE`,
 which the bundle treats as "PC needs v2.1" and shows instead of failing.
+
+## v2.2.0 — 외부 원격 링크와 종단간 암호화
+
+집 밖에서 접속할 때의 경로는 세 가지이며, 어느 경로든 같은 세션 절차(hello → auth → E2EE → 명령)를 지난다.
+
+| 링크 | 전송 | E2EE | 비고 |
+|---|---|---|---|
+| `lan` | 기존 TLS WebSocket (직접) | 선택(기본 제안) | 지연 0, 기존 동작 그대로 |
+| `p2p` | UDP 홀펀칭 + 자체 신뢰 계층 | **필수** | STUN은 공용 인프라만 사용, 시그널링은 QR 초대 |
+| `tunnel` | cloudflared Quick Tunnel (계정 없음) | **필수** | Cloudflare는 암호문만 중계 |
+
+### hello / auth.ok 추가 필드
+- `hello.e2ee: ["x25519-hkdf-sha256-aes256gcm" | "p256-hkdf-sha256-aes256gcm"]` — 덱이 지원하는 스위트. 서버는 `hello.ok.e2ee`로 같은 목록을 알린다.
+- `hello.ok.linkMode: "lan" | "tunnel" | "p2p"`.
+- `auth.ok` 추가: `hostId`, `linkMode`, `e2eeRequired`, `e2eeSalt`(기기별 32바이트, base64url — PSK 유도용), `remote`(원격 상태), `e2ee`(지원 스위트).
+- 기기별 salt는 페어링 승인 때 만들어지고 `POST /v1/pair/status`의 `e2eeSalt`로 토큰과 함께 1회 전달된다. 2.1.x에서 페어링된 기기는 첫 접속 때 서버가 새로 만들어 `auth.ok`로 준다.
+
+### 핸드셰이크 (인증 직후, 암호화 전)
+1. `e2ee.client {suite, epk, nonce}` — 덱의 임시 공개키(X25519 32바이트 / P-256 65바이트)와 16바이트 nonce.
+2. `e2ee.server {suite, epk, nonce, proof}` — PC의 임시 공개키와 서버 증명.
+3. `e2ee.confirm {proof}` — 덱의 증명.
+4. `e2ee.ready {suite, fingerprint, sas, code, linkMode}` — 이후 모든 프레임은 `e2ee.data`.
+
+- `PSK = HKDF-SHA256(salt = e2eeSalt, ikm = deviceToken, info = "TRAY-DECK-E2EE-v1|psk", 32)`. 서버는 토큰의 HMAC 해시만 저장하므로 PSK도 저장하지 않는다.
+- 전사(transcript) = `INFO\0 | suite\0 | hostId\0 | deviceId\0 | clientNonce | serverNonce | clientEpk | serverEpk`.
+- `proof_c = HMAC-SHA256(HKDF(PSK, "…|proof", "mac", 32), "c" | transcript)`, `proof_s`는 `"s"`로 같은 방식.
+- 세션 키 = `HKDF(salt = X25519/ECDH 공유비밀, ikm = SHA-256(transcript), info = "…|keys" | clientEpk | serverEpk, 72)` → `c2sKey(32) | s2cKey(32) | c2sPrefix(4) | s2cPrefix(4)`.
+- 지문 = Crockford base32(SHA-256(INFO | clientEpk | serverEpk)) 26자, 확인 코드 = HMAC(confirmKey, "confirm") 앞 4바이트 % 10^8 (양쪽 동일).
+
+### 암호화 프레임
+`{"type":"e2ee.data","body":{"s":<counter>,"c":"<base64url>"}}` — `c` = `prefix(4) | counter(8, big-endian) | AES-256-GCM(ciphertext) | tag(16)`, nonce = AAD = `prefix | counter`.
+- 방향별 키·prefix가 다르므로 카운터 재사용이 불가능하고, 카운터는 암호문에 인증된다.
+- 재전송 방어: 128프레임 슬라이딩 창, 창 밖·중복 카운터는 `E2EE_REPLAY`로 거부. 변조는 GCM 태그에서 걸린다.
+- 핸드셰이크 후 평문 프레임은 `E2EE_STATE` 오류로 연결 종료(다운그레이드 차단). `e2eeRequired`(터널·P2P)인데 `hello`에 스위트가 없으면 `E2EE_REQUIRED`로 거절.
+
+### 원격 상태
+- `remote.state`(서버 → 덱 push): `{enabled, mode, tunnel{status,url}, p2p{listening,invite,expiresAt}, nat{kind,details}, e2ee{required,suite,sessions...}}`.
+- Studio는 `remote.status`, `remote.enable`, `remote.tunnel.restart`, `remote.p2p.invite|revoke`, `remote.nat` IPC를 사용한다.
+
+### 터널 경유 요청의 표면
+- `CF-Connecting-IP` 헤더가 있는 요청은 `tunnel` 링크로 분류되어 `/v1/ws`·`/v1/pair/*`·`/v1/capabilities`만 허용한다(그 외 403). E2EE가 없는 터널 세션은 인증 전에 거절한다.

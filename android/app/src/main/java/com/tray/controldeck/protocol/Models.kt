@@ -213,7 +213,13 @@ data class QrPayload(
     val pairingId: String,
     val nonce: String,
     val expiresAt: String,
+    /** v2.2.0: the tunnel address and P2P invite the PC attached when remote access is on. */
+    val remote: RemoteHints? = null,
+    val e2ee: List<String> = emptyList(),
 ) {
+    @kotlinx.serialization.Serializable
+    data class RemoteHints(val tunnel: String? = null, val e2eeRequired: Boolean = false, val p2p: String? = null)
+
     companion object {
         fun parse(text: String): QrPayload? = try {
             val p = DeckJson.decodeFromString(serializer(), text.trim())

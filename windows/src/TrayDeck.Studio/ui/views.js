@@ -619,6 +619,7 @@ async function ConnectView(root, scope) {
   root.append(head('PAIRING', t('studio.shared.connectDevices'), null),
     stagger(h('div', { class: 'card' }, h('h3', null, ic('qr'), t('studio.connect.connectANewTablet')), h('p', { class: 'sub' }, t('studio.connect.inTheTabletAppTapScanQR')),
       h('div', { class: 'qrwrap' }, qr, h('div', { class: 'col', style: { gap: '16px' } }, h('div', { class: 'row', style: { gap: '18px' } }, cd, btn(t('studio.connect.createQRCodeCreateANewOne'), makeQr, { cls: 'primary', icon: 'qr' })), manual))),
+      h('div', { style: { marginTop: '14px' } }, await RemoteCard(scope)),
       h('div', { class: 'grid g2', style: { marginTop: '14px' } }, cardH(t('studio.connect.pairedDevices'), 'tablet', null, devs),
         h('div', { class: 'col', style: { gap: '14px' } }, cardH(t('studio.connect.networkDiagnostics'), 'wifi', null, net, h('div', { style: { height: '10px' } }), btn(t('studio.connect.checkFirewallAndNetworkProfile'), async () => {
           const r = await E('firewall.check', null, 30000);
@@ -656,6 +657,124 @@ async function ConnectView(root, scope) {
   }, 1000);
   scope.timer(refreshDevices, 3000, false);
   scope.on('device.connected', refreshDevices); scope.on('device.disconnected', refreshDevices);
+}
+
+// ════════════════════════ REMOTE (v2.2.0) ════════════════════════
+const REMOTE_MODE_KEY = {
+  off: 'studio.remote.mode.off', starting: 'studio.remote.mode.starting', tunnel: 'studio.remote.mode.tunnel',
+  p2p: 'studio.remote.mode.p2p', 'p2p+tunnel': 'studio.remote.mode.p2ptunnel', error: 'studio.remote.mode.error',
+};
+function remoteModeChip(mode) {
+  const k = String(mode || 'off');
+  const cls = k === 'off' ? '' : k === 'error' ? 'danger' : 'ok';
+  return h('span', { class: 'chip ' + cls }, t(REMOTE_MODE_KEY[k] || REMOTE_MODE_KEY.off));
+}
+const REMOTE_LINK_KEY = { lan: 'studio.remote.e2ee.link.lan', p2p: 'studio.remote.e2ee.link.p2p', tunnel: 'studio.remote.e2ee.link.tunnel' };
+function remoteLinkChip(link) {
+  const k = link === 'p2p' ? 'p2p' : link === 'tunnel' ? 'tunnel' : 'lan';
+  return h('span', { class: 'chip ' + (k === 'lan' ? 'ok' : 'accent') }, t(REMOTE_LINK_KEY[k]));
+}
+async function RemoteCard(scope) {
+  const body = h('div', { class: 'col', style: { gap: '14px' } });
+  const copy = async text => {
+    try { await navigator.clipboard.writeText(text); toast(t('studio.remote.tunnel.copied'), 'ok'); }
+    catch {
+      const ta = h('textarea', { style: { position: 'fixed', opacity: '0' } }, text);
+      document.body.append(ta); ta.select();
+      try { document.execCommand('copy'); toast(t('studio.remote.tunnel.copied'), 'ok'); } catch { }
+      ta.remove();
+    }
+  };
+  const showQr = async (title, text) => {
+    const img = h('img', { src: await host('qr', { text }), alt: title, style: { width: '260px', height: '260px', borderRadius: '14px', background: '#fff', padding: '10px' } });
+    modal({ title, icon: 'qr', body: h('div', { class: 'col', style: { alignItems: 'center', gap: '10px' } }, img, h('span', { class: 'mono tiny' }, text)), cancelValue: null, buttons: [{ label: t('common.close'), value: null, cls: 'primary' }] });
+  };
+  const paint = async () => {
+    const st = await E('remote.status').catch(() => null);
+    if (!st) return;
+    body.innerHTML = '';
+    const tn = st.tunnel || {}, e2 = st.e2ee || {}, nat = st.nat || {}, p2 = st.p2p || {};
+    body.append(h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap', alignItems: 'center' } },
+      remoteModeChip(st.mode || 'off'),
+      btn(st.enabled ? t('studio.remote.disable') : t('studio.remote.enable'), async () => { await T('remote.enable', { enabled: !st.enabled }, 120000); await paint(); },
+        { cls: 'sm ' + (st.enabled ? '' : 'primary'), icon: 'power' }),
+      st.enabled ? btn(t('studio.remote.tunnel.restart'), async () => { await T('remote.tunnel.restart', null, 90000); await paint(); }, { cls: 'sm', icon: 'refresh' }) : null,
+      st.enabled ? btn(t('studio.remote.nat.recheck'), async () => { await T('remote.nat', null, 25000); await paint(); }, { cls: 'sm', icon: 'activity' }) : null));
+
+    if (!st.enabled) { body.append(dim(t('studio.remote.desc'), 'small')); return; }
+
+    // ── tunnel
+    const TUNNEL_STATUS_KEY = {
+      running: 'studio.remote.tunnel.status.running', starting: 'studio.remote.tunnel.status.starting',
+      restarting: 'studio.remote.tunnel.status.restarting', failed: 'studio.remote.tunnel.status.failed',
+      missing: 'studio.remote.tunnel.status.missing', stopped: 'studio.remote.tunnel.status.stopped',
+    };
+    const statusKey = TUNNEL_STATUS_KEY[tn.status] || TUNNEL_STATUS_KEY.stopped;
+    const tstat = h('span', { class: 'chip ' + (tn.status === 'running' ? 'ok' : (tn.status === 'failed' || tn.status === 'missing') ? 'danger' : 'warn') }, t(statusKey));
+    const tunnelKids = [
+      h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap', alignItems: 'center' } }, tstat, tn.restarts ? h('span', { class: 'chip' }, 'x' + tn.restarts) : null),
+    ];
+    if (tn.url) {
+      tunnelKids.push(h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+        h('span', { class: 'mono small selectable' }, tn.url),
+        btn(t('studio.remote.tunnel.copy'), () => copy(tn.url), { cls: 'xs', icon: 'copy' }),
+        btn(t('studio.remote.tunnel.showQr'), () => showQr(t('studio.remote.tunnel.qrTitle'), tn.url), { cls: 'xs', icon: 'qr' })));
+    }
+    if (tn.status === 'missing') {
+      tunnelKids.push(dim(t('studio.remote.tunnel.missing'), 'small'),
+        h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('span', { class: 'mono tiny selectable' }, tn.downloadUrl || ''), btn(t('studio.remote.tunnel.copy'), () => copy(tn.downloadUrl || ''), { cls: 'xs', icon: 'copy' })));
+    } else if (tn.status === 'failed' && tn.error) {
+      tunnelKids.push(dim(tn.error, 'small'));
+    }
+    tunnelKids.push(dim(t('studio.remote.tunnel.hint'), 'tiny'));
+    body.append(h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'lbl dim tiny' }, t('studio.remote.tunnel.title')), ...tunnelKids));
+
+    // ── p2p invite
+    const p2pKids = [];
+    if (p2.invite) {
+      p2pKids.push(h('div', { class: 'row', style: { gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' } },
+        h('img', { src: await host('qr', { text: p2.invite }), alt: t('studio.remote.p2p.title'), style: { width: '168px', height: '168px', borderRadius: '12px', background: '#fff', padding: '8px' } }),
+        h('div', { class: 'col', style: { gap: '6px', minWidth: 0, flex: 1 } },
+          h('span', { class: 'chip ok' }, t('studio.remote.p2p.candidates', { n: p2.candidates || 0 })),
+          h('div', { class: 'mono tiny selectable', style: { wordBreak: 'break-all', maxHeight: '86px', overflow: 'auto' } }, p2.invite),
+          h('div', { class: 'dim tiny' }, t('studio.remote.p2p.expires') + ' ' + String(p2.expiresAt || '').replace('T', ' ').slice(0, 19)),
+          h('div', { class: 'row', style: { gap: '8px' } },
+            btn(t('studio.remote.tunnel.copy'), () => copy(p2.invite), { cls: 'xs', icon: 'copy' }),
+            btn(t('studio.remote.p2p.revoke'), async () => { await T('remote.p2p.revoke'); await paint(); }, { cls: 'xs danger', icon: 'x' })))),
+        dim(t('studio.remote.p2p.scanHint'), 'tiny'));
+    } else {
+      p2pKids.push(h('div', { class: 'row', style: { gap: '10px', flexWrap: 'wrap', alignItems: 'center' } },
+        btn(t('studio.remote.p2p.make'), async () => { await T('remote.p2p.invite', { minutes: 720 }, 40000); await paint(); }, { cls: 'sm', icon: 'qr' }),
+        dim(t('studio.remote.p2p.none'), 'tiny')));
+    }
+    body.append(h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'lbl dim tiny' }, t('studio.remote.p2p.title')), ...p2pKids));
+
+    // ── network verdict + e2ee
+    const NAT_KEY = {
+      cone: 'studio.remote.nat.cone', symmetric: 'studio.remote.nat.symmetric', blocked: 'studio.remote.nat.blocked',
+      open: 'studio.remote.nat.open', unknown: 'studio.remote.nat.unknown',
+    };
+    const natKind = ['cone', 'symmetric', 'blocked', 'open'].includes(nat.kind) ? nat.kind : 'unknown';
+    const natChip = h('span', { class: 'chip ' + (natKind === 'cone' || natKind === 'open' ? 'ok' : natKind === 'symmetric' || natKind === 'blocked' ? 'warn' : '') }, t(NAT_KEY[natKind]));
+    const sessions = (st.sessions || []).map(x => h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', alignItems: 'center', padding: '6px 0' } },
+      h('strong', { class: 'small' }, x.device || '—'), remoteLinkChip(x.link),
+      h('span', { class: 'chip ' + (x.e2ee ? 'ok' : 'danger') }, x.e2ee ? 'E2EE' : 'PLAIN'),
+      h('span', { class: 'mono tiny' }, `↑${x.encryptedSent ?? 0} ↓${x.encryptedReceived ?? 0}`),
+      (x.replayRejected || x.tamperRejected) ? h('span', { class: 'chip danger' }, `replay ${x.replayRejected ?? 0} / tamper ${x.tamperRejected ?? 0}`) : null));
+    const natCol = h('div', { class: 'col', style: { gap: '6px', alignItems: 'flex-start' } },
+      h('div', { class: 'lbl dim tiny' }, t('studio.remote.nat.title')), natChip, dim(nat.details || '', 'tiny'));
+    const e2Col = h('div', { class: 'col', style: { gap: '6px' } }, h('div', { class: 'lbl dim tiny' }, t('studio.remote.e2ee.title')),
+      h('span', { class: 'mono tiny' }, e2.suite || ''),
+      e2.fingerprint ? h('div', { class: 'col', style: { gap: '2px' } }, h('div', { class: 'dim tiny' }, t('studio.remote.e2ee.fingerprint')), h('span', { class: 'mono tiny selectable', style: { wordBreak: 'break-all' } }, e2.fingerprint)) : dim(t('studio.remote.e2ee.none'), 'tiny'));
+    if (e2.code || e2.sas) e2Col.append(h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } }, h('span', { class: 'dim tiny' }, t('studio.remote.e2ee.sas')), h('span', { class: 'code' }, e2.code || e2.sas)));
+    const grid = h('div', { class: 'grid g2', style: { gap: '12px', alignItems: 'start' } }, natCol, e2Col);
+    if (sessions.length) grid.append(h('div', { class: 'col', style: { gap: '2px' } }, h('div', { class: 'lbl dim tiny' }, t('studio.remote.e2ee.sessions')), ...sessions));
+    body.append(grid);
+  };
+  await paint();
+  scope.timer(paint, 6000, false);
+  scope.on('remote.changed', paint);
+  return h('div', { class: 'card' }, h('h3', null, ic('globe'), t('studio.remote.title')), h('p', { class: 'sub' }, t('studio.remote.desc')), body);
 }
 
 // ════════════════════════ DATA ════════════════════════

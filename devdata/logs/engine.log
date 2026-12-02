@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-02T00:17:20.1746368Z","level":"info","component":"security","eventCode":"HOST_IDENTITY_CREATED","correlationId":null,"durationMs":null,"details":""}
+{"timestamp":"2026-12-02T00:17:20.6600349Z","level":"info","component":"engine","eventCode":"ENGINE_STARTED","correlationId":null,"durationMs":null,"details":"port=43991 host=workspace platform=dev-headless-linux profile=default rev=1"}
+{"timestamp":"2026-12-02T00:17:37.4885794Z","level":"info","component":"engine","eventCode":"ENGINE_STARTED","correlationId":null,"durationMs":null,"details":"port=43992 host=workspace platform=dev-headless-linux profile=default rev=1"}

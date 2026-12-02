@@ -138,6 +138,14 @@ class DeckClient(
     @Volatile var lastSyncAt: Long = profiles.loadMeta()?.appliedAt ?: 0; private set
     @Volatile var httpToken: String? = null; private set
     @Volatile var remotePaused = false; private set
+    // v2.2.0: how this session reached the PC and whether it is end-to-end encrypted
+    @Volatile var linkMode: String = "lan"; private set
+    @Volatile var e2eeFingerprint: String? = null; private set
+    @Volatile var e2eeCode: String? = null; private set
+    @Volatile var e2eeActive = false; private set
+    private var e2ee: E2eeSession? = null
+    private var e2eeHandshake: E2eeHandshake? = null
+    private var e2eeSalt: String? = null
 
     private var http: OkHttpClient? = null
     private var ws: WebSocket? = null
@@ -157,6 +165,7 @@ class DeckClient(
 
     /** Claim the QR's one-time nonce over the pinned TLS channel, then wait for approval on the PC (up to 3 min). */
     suspend fun pair(qr: QrPayload, onStatus: (String) -> Unit = {}): PairResult = withContext(Dispatchers.IO) {
+        remoteUrl = qr.remote?.tunnel?.takeIf { it.isNotBlank() }
         val tm = PinnedTrustManager(qr.spkiSha256)
         val client = PinnedTrustManager.client(tm)
         val deviceId = creds.load()?.deviceId ?: UUID.randomUUID().toString()
@@ -172,6 +181,7 @@ class DeckClient(
 
     /** Camera-less flow: address + port + host key fingerprint (shown in Studio) + one-time code. Never IP alone. */
     suspend fun pairManual(address: String, port: Int, fingerprint: String, code: String, onStatus: (String) -> Unit = {}): PairResult = withContext(Dispatchers.IO) {
+        remoteUrl = creds.load()?.remoteUrl
         val tm = PinnedTrustManager(null, fingerprint)
         val client = PinnedTrustManager.client(tm)
         try { client.newCall(Request.Builder().url("https://$address:$port/v1/capabilities").build()).execute().use { } }
@@ -181,6 +191,8 @@ class DeckClient(
         val deviceId = creds.load()?.deviceId ?: UUID.randomUUID().toString()
         claimAndWait(pinned, address, port, jsonOf("shortCode" to code, "deviceId" to deviceId, "deviceName" to device.name, "model" to device.model), pin, deviceId, onStatus)
     }
+
+    private var remoteUrl: String? = null
 
     private suspend fun claimAndWait(client: OkHttpClient, addr: String, port: Int, claimBody: JsonObject, pin: String, deviceId: String, onStatus: (String) -> Unit): PairResult {
         val base = "https://$addr:$port"
@@ -199,7 +211,8 @@ class DeckClient(
                     val wol = st.obj("wol")?.let { w -> w.str("mac")?.let { WolInfo(it, w.str("broadcast"), w.str("ip"), w.str("adapter"), w.long("port")?.toInt() ?: 9) } }
                     profiles.clear()
                     _profile.value = null
-                    creds.save(HostRecord(hostId, hostName, listOf(addr), port, pin, st.str("deviceId") ?: deviceId, creds.seal(token), wol, lastAddress = addr))
+                    creds.save(HostRecord(hostId, hostName, listOf(addr), port, pin, st.str("deviceId") ?: deviceId, creds.seal(token), wol,
+                        lastAddress = addr, remoteUrl = remoteUrl, e2eeSalt = st.str("e2eeSalt")))
                     hostName.also { this.hostName.value = it }
                     _state.value = LinkState.OFFLINE; _error.value = null
                     start()
@@ -262,6 +275,11 @@ class DeckClient(
                 val extra = found.filter { it !in candidates }
                 if (extra.isNotEmpty()) { candidates = extra; outcome = trySession(client, rec, token, candidates) }
             }
+            if (outcome == Outcome.UNREACHABLE && !rec.remoteUrl.isNullOrBlank()) {
+                // v2.2.0: the tunnel address the PC handed out when remote access was enabled
+                _state.value = LinkState.CONNECTING
+                outcome = trySession(publicHttpClientOrNull() ?: client, rec, token, listOf("tunnel:${rec.remoteUrl}"))
+            }
             when (outcome) {
                 Outcome.TERMINAL -> return
                 Outcome.ENDED -> { reconnects++; backoff.reset() }
@@ -288,7 +306,8 @@ class DeckClient(
 
     private suspend fun session(client: OkHttpClient, rec: HostRecord, token: String, addr: String): Outcome {
         val inbox = Channel<WsMsg>(Channel.UNLIMITED)
-        val req = Request.Builder().url("wss://$addr:${rec.port}/v1/ws").build()
+        val url = if (addr.startsWith("tunnel:")) "wss://${addr.removePrefix("tunnel:")}/v1/ws" else "wss://$addr:${rec.port}/v1/ws"
+        val req = Request.Builder().url(url).build()
         val socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { inbox.trySend(WsMsg.Open) }
             override fun onMessage(webSocket: WebSocket, text: String) { inbox.trySend(WsMsg.Text(text)) }
@@ -308,8 +327,10 @@ class DeckClient(
         ws = socket
         connectedAddress = addr
         _state.value = LinkState.AUTHENTICATING
+        e2ee = null; e2eeHandshake = null; e2eeActive = false; e2eeCode = null; e2eeFingerprint = null
         sendRaw("hello", jsonOf("protocolVersions" to listOf(1), "deviceId" to rec.deviceId, "appVersion" to com.tray.controldeck.BuildConfig.VERSION_NAME,
-            "packageId" to com.tray.controldeck.BuildConfig.APPLICATION_ID, "model" to device.model))
+            "packageId" to com.tray.controldeck.BuildConfig.APPLICATION_ID, "model" to device.model,
+            "e2ee" to E2eeSuite.supported, "locale" to com.tray.controldeck.protocol.ErrorText.lang()))
         lastInbound = System.currentTimeMillis()
         val hb = scope.launch(Dispatchers.IO) { heartbeat() }
         try {
@@ -322,7 +343,14 @@ class DeckClient(
                 when (m) {
                     is WsMsg.Text -> {
                         lastInbound = System.currentTimeMillis()
-                        val env = EnvelopeCodec.parse(m.t) ?: continue
+                        var env = EnvelopeCodec.parse(m.t) ?: continue
+                        if (env.type == "e2ee.data") {
+                            val cipher = e2ee
+                            val c = env.body["c"]?.jsonPrimitive?.contentOrNull
+                            val plain = if (cipher != null && c != null) cipher.open(E2eeSuite.fromB64u(c)) else null
+                            if (plain == null) { log("e2ee frame rejected"); socket.cancel(); return Outcome.TERMINAL }
+                            env = EnvelopeCodec.parse(String(plain, Charsets.UTF_8)) ?: continue
+                        }
                         val r = handle(env.type, env.body, rec, token)
                         if (r != null) return r
                     }
@@ -335,10 +363,13 @@ class DeckClient(
         finally {
             hb.cancel()
             ws = null; connectedAddress = null; httpToken = null; sessionId = null
+            e2ee = null; e2eeHandshake = null; e2eeActive = false
             failPending()
             if (_state.value.canControl) _state.value = LinkState.OFFLINE
         }
     }
+
+    private fun publicHttpClientOrNull(): OkHttpClient? = try { publicHttpClient() } catch (e: Exception) { null }
 
     private fun isPinFailure(t: Throwable): Boolean {
         var c: Throwable? = t
@@ -371,10 +402,41 @@ class DeckClient(
                 b.obj("wol")?.let { w -> w.str("mac")?.let { creds.updateWol(WolInfo(it, w.str("broadcast"), w.str("ip"), w.str("adapter"), w.long("port")?.toInt() ?: 9)) } }
                 connectedAddress?.let { creds.updateAddresses(it) }
                 backoff.reset(); _error.value = null
-                _state.value = LinkState.ONLINE
-                resendSubscription()
-                deviceState?.let { sendRaw("device.state", it) }
+                linkMode = b.str("linkMode") ?: "lan"
+                b.str("e2eeSalt")?.let { e2eeSalt = it; creds.updateE2eeSalt(it) }
+                val salt = b.str("e2eeSalt") ?: e2eeSalt ?: rec.e2eeSalt
+                if (salt != null) {
+                    // v2.2.0: from here the session has to be encrypted before anything else is accepted.
+                    val hs = E2eeHandshake(E2eeSuite.psk(token, E2eeSuite.fromB64u(salt)), b.str("hostId") ?: rec.hostId, rec.deviceId)
+                    e2eeHandshake = hs
+                    sendRaw("e2ee.client", hs.offer())
+                } else {
+                    _state.value = LinkState.ONLINE
+                    resendSubscription()
+                    deviceState?.let { sendRaw("device.state", it) }
+                }
             }
+            "e2ee.server" -> {
+                val hs = e2eeHandshake
+                if (hs != null) {
+                    try { sendRaw("e2ee.confirm", hs.accept(b)) }
+                    catch (e: Exception) { log("e2ee handshake failed: ${e.message}"); fail(LinkState.OFFLINE, "E2EE_FAILED", ErrorText.of("E2EE_FAILED")); return Outcome.TERMINAL }
+                }
+            }
+            "e2ee.ready" -> {
+                val hs = e2eeHandshake
+                if (hs != null) {
+                    val session = hs.finish()
+                    e2ee = session; e2eeHandshake = null; e2eeActive = true
+                    e2eeCode = b.str("code") ?: session.confirmationCode()
+                    e2eeFingerprint = b.str("fingerprint") ?: session.fingerprint
+                    linkMode = b.str("linkMode") ?: linkMode
+                    _state.value = LinkState.ONLINE
+                    resendSubscription()
+                    deviceState?.let { sendRaw("device.state", it) }
+                }
+            }
+            "remote.state" -> _events.tryEmit(DeckEvent.Toast(if (b.bool("enabled") == true) Ui.t("원격 접속이 켜져 있습니다") else Ui.t("원격 접속이 꺼져 있습니다")))
             "error" -> {
                 val code = b.str("code") ?: "INTERNAL_ERROR"
                 val e = LinkError(code, b.str("message") ?: ErrorText.of(code), b.str("hint"))
@@ -448,7 +510,16 @@ class DeckClient(
         pendingRequests.clear()
     }
 
-    private fun sendRaw(type: String, body: JsonObject): Boolean = ws?.send(EnvelopeCodec.encode(type, body, seq.incrementAndGet(), sessionId)) ?: false
+    private fun sendRaw(type: String, body: JsonObject): Boolean {
+        val cipher = e2ee
+        if (cipher == null || type == "hello" || type == "auth.proof" || type == "e2ee.client" || type == "e2ee.confirm") {
+            return ws?.send(EnvelopeCodec.encode(type, body, seq.incrementAndGet(), sessionId)) ?: false
+        }
+        return try {
+            val (s, payload) = cipher.seal(EnvelopeCodec.encode(type, body, seq.incrementAndGet(), sessionId).toByteArray(Charsets.UTF_8))
+            ws?.send(EnvelopeCodec.encode("e2ee.data", jsonOf("s" to s, "c" to E2eeSuite.b64u(payload)), seq.incrementAndGet(), sessionId)) ?: false
+        } catch (e: Exception) { log("e2ee seal failed: ${e.message}"); false }
+    }
 
     // ───────────── profile sync (spec §16.3) ─────────────
 

@@ -8,6 +8,7 @@ using TrayDeck.Core.I18n;
 using TrayDeck.Core.Integrations;
 using TrayDeck.Core.Model;
 using TrayDeck.Core.Network;
+using TrayDeck.Core.Network.Remote;
 using TrayDeck.Core.Platform;
 using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Security;
@@ -49,6 +50,8 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     public PairingService Pairing { get; }
     public DeviceAuthenticator Auth { get; }
     public DeckServer Server { get; }
+    /// <summary>v2.2.0: LAN → P2P → cloudflared tunnel selection, status and invite handling.</summary>
+    public RemoteAccessManager Remote { get; }
     public SensorHub Sensors { get; }
     public ActionDispatcher Dispatcher { get; }
     public MacroEngine Macros { get; }
@@ -56,6 +59,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
     public AlertEngine Alerts { get; } = new();
     public string HostName => Platform.HostName;
     public bool RemotePaused { get; private set; }
+    public RemoteAccessManager? RemoteAccess => Remote;
     public DateTime? LastManualPageSelectUtc { get; private set; }
     public bool ManualPinned { get; private set; }
     public string? CurrentPageId { get; private set; }
@@ -97,6 +101,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         Pairing = new PairingService(Identity, Devices, Audit);
         Auth = new DeviceAuthenticator(Identity, Devices);
         Server = new DeckServer(this);
+        Remote = new RemoteAccessManager(this);
         _engineSensors = new EngineSensorProvider(this);
         Weather = new WeatherProvider(() => new WeatherConfig(Settings.Get("weather.enabled", false), Settings.Get<double?>("weather.lat", null), Settings.Get<double?>("weather.lon", null), Settings.Get<string?>("weather.place", null)));
         ObsLink = new ObsBridge(() => Obs, () => Settings.Get<string?>("obs.micInput", "Mic/Aux"), (c, m) => Log.Info("obs", m));
@@ -112,6 +117,11 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         CurrentPageId = Settings.Get<string?>("deck.lastPage", null);
         _advertiser = options.Advertiser ?? (options.EnableMdns ? new MdnsResponder() : null);
 
+        Remote.Changed += () =>
+        {
+            Emit("remote.changed", Remote.StatusJson());
+            try { Server.Broadcast(MessageTypes.RemoteState, Remote.StatusJson(), lowPriority: true); } catch { }
+        };
         Pairing.ClaimReceived += c =>
         {
             Emit("pairing.request", new JsonObject { ["claimId"] = c.ClaimId, ["deviceName"] = c.DeviceName, ["model"] = c.Model, ["address"] = c.Address });
@@ -145,6 +155,8 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         int port = Settings.Get("network.port", Options.Port);
         if (!await Server.StartAsync(port, Options.LoopbackOnly))
             Audit.Add("network", "PORT_UNAVAILABLE", "error", $"port {port}: {Server.StartError}");
+        Remote.AttachPort(Server.Port);
+        try { await Remote.StartAsync(); } catch (Exception ex) { Log.Error("remote", "REMOTE_START_FAILED", ex.Message); }
         if (_advertiser != null)
         {
             var ok = _advertiser.Start($"TRAY-{HostName}", HostName, Server.Port, new Dictionary<string, string> { ["v"] = "1", ["id"] = Identity.HostId, ["fl"] = "pair,wss,assets" });
@@ -196,6 +208,7 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         _cts.Cancel();
         try { await Task.WhenAll(_loops).WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         _advertiser?.Dispose();
+        try { await Remote.DisposeAsync(); } catch { }
         await Server.DisposeAsync();
         await Sensors.DisposeAsync();
         try { TelemetryStore.Flush(); } catch { }
@@ -338,6 +351,8 @@ public sealed partial class EngineHost : IDeckEngine, IDeckHostServices, IMacroH
         var fg = Platform.Shell.ForegroundWindow();
         if (fg.Known) s.Send(MessageTypes.ForegroundState, new JsonObject { ["process"] = fg.Process, ["title"] = fg.Title, ["pid"] = fg.Pid, ["at"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
         OfferUpdateTo(s);
+        // v2.2.0: a deck that is out of the house needs to know how to come back next time.
+        s.Send(MessageTypes.RemoteState, Remote.StatusJson());
         Rules.OnEvent(new DeckEvent(TriggerTypes.DeviceConnected, DeviceId: s.DeviceId));
         Emit("device.connected", new JsonObject { ["deviceId"] = s.DeviceId, ["name"] = s.DeviceName, ["address"] = s.Remote?.ToString() });
     }

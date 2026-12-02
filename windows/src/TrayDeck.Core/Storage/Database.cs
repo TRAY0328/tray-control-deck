@@ -60,7 +60,20 @@ public sealed class Database : IDisposable
                 """);
             });
         }
+        if (v < 2)
+        {
+            // v2.2.0: per-device salt for the end-to-end key (the PSK itself is derived from the device token, which is
+            // stored only as an HMAC — the salt alone reveals nothing about the session keys).
+            InTransaction(() =>
+            {
+                if (!ColumnExists("devices", "e2ee_salt")) Exec("ALTER TABLE devices ADD COLUMN e2ee_salt TEXT");
+                Exec("INSERT INTO schema_info(version) VALUES (2)");
+            });
+        }
     }
+
+    private bool ColumnExists(string table, string column) =>
+        Query("PRAGMA table_info(" + table + ")", r => r.GetString(1)).Any(c => string.Equals(c, column, StringComparison.OrdinalIgnoreCase));
 
     public void Exec(string sql, params (string, object?)[] args)
     {

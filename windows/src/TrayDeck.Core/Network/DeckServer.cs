@@ -15,6 +15,7 @@ using TrayDeck.Core.Engine;
 using TrayDeck.Core.Protocol;
 using TrayDeck.Core.Security;
 using TrayDeck.Core.Storage;
+using TrayDeck.Core.Network.Remote;
 
 namespace TrayDeck.Core.Network;
 
@@ -28,6 +29,8 @@ public interface IDeckEngine
     DeviceAuthenticator Auth { get; }
     DeviceStore Devices { get; }
     Diagnostics.Logger Log { get; }
+    AuditLog Audit { get; }
+    Remote.RemoteAccessManager? RemoteAccess { get; }
     JsonObject Manifest();
     (string json, string hash)? Revision(string profileId, long revision);
     bool IsServableAsset(string hash);
@@ -115,13 +118,29 @@ public sealed class ClientSession
     /// <summary>Android package id of the device (com.tray.controldeck or …phone), when it reports one.</summary>
     public string? PackageId { get; set; }
     public RttStats Rtt { get; } = new();
+    /// <summary>v2.2.0: how this session reached the PC — "lan" (direct TLS), "tunnel" (cloudflared) or "p2p" (UDP).</summary>
+    public string LinkMode { get; internal set; } = "lan";
+    public bool IsRemote => LinkMode != "lan";
+    /// <summary>v2.2.0: the deck offered the E2EE suite in hello.</summary>
+    public bool E2eeOffered { get; internal set; }
+    /// <summary>v2.2.0: E2EE is mandatory on this session (any link that is not direct LAN).</summary>
+    public bool E2eeRequired { get; internal set; }
+    public E2eeSession? E2ee { get; internal set; }
+    public E2eeHandshake? Handshake { get; internal set; }
+    public DateTime? E2eeStartedUtc { get; internal set; }
+    public string? E2eeError { get; internal set; }
+    /// <summary>v2.2.0: remote sessions trade resolution for bandwidth/battery unless the user says otherwise.</summary>
+    public bool Thrifty => IsRemote;
+    internal string? AuthToken { get; set; }
+    internal string? E2eeSaltB64 { get; set; }
+    internal bool Onlined { get; set; }
     public long BytesSent, BytesReceived;
     public int HeartbeatMisses;
     public DateTime ConnectedUtc { get; } = DateTime.UtcNow;
     public long LastAckRevision { get; set; }
     public string? CurrentPageId { get; set; }
     public JsonObject? DeviceState { get; set; }
-    internal readonly WebSocket Ws;
+    internal readonly ILinkSocket Link;
     private readonly Channel<Envelope> _high = Channel.CreateBounded<Envelope>(new BoundedChannelOptions(512) { FullMode = BoundedChannelFullMode.Wait });
     private readonly Channel<Envelope> _low = Channel.CreateBounded<Envelope>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
     private long _seq;
@@ -132,11 +151,30 @@ public sealed class ClientSession
     private int _closing;
     public CancellationToken Closing => _recvCts.Token;
 
-    internal ClientSession(WebSocket ws, IPAddress? remote) { Ws = ws; Remote = remote; }
+    internal ClientSession(ILinkSocket link, IPAddress? remote) { Link = link; Remote = remote; }
 
     public void Send(string type, object? body = null, bool lowPriority = false)
     {
         var e = Envelope.Create(type, body, Session?.SessionId, Interlocked.Increment(ref _seq));
+        if (E2ee is { } session)
+        {
+            // Everything after the handshake leaves as one opaque frame: a relay sees only a counter and ciphertext.
+            try
+            {
+                var (seq, payload) = session.Seal(EnvelopeCodec.Encode(e));
+                e = Envelope.Create(MessageTypes.E2eeData, new JsonObject
+                {
+                    ["s"] = seq,
+                    ["c"] = Convert.ToBase64String(payload).TrimEnd('=').Replace('+', '-').Replace('/', '_'),
+                }, Session?.SessionId, Interlocked.Increment(ref _seq));
+            }
+            catch (Exception ex)
+            {
+                E2eeError = "SEND_SEAL_FAILED: " + ex.Message;
+                Close(WebSocketCloseStatus.InternalServerError, "e2ee");
+                return;
+            }
+        }
         if (lowPriority) _low.Writer.TryWrite(e);
         else if (!_high.Writer.TryWrite(e)) Close(WebSocketCloseStatus.PolicyViolation, "slow client");
     }
@@ -168,7 +206,7 @@ public sealed class ClientSession
                 }
                 if (e.Type == "__close__") { _closeSent.TrySetResult(); Close(WebSocketCloseStatus.PolicyViolation, _closeReason ?? "closing"); break; }
                 var bytes = EnvelopeCodec.Encode(e);
-                await Ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+                await Link.SendAsync(bytes, ct);
                 Interlocked.Add(ref BytesSent, bytes.Length);
             }
         }
@@ -184,14 +222,14 @@ public sealed class ClientSession
         {
             try
             {
-                using var t = new CancellationTokenSource(2000);
-                if (Ws.State == WebSocketState.Open) await Ws.CloseOutputAsync(status, reason, t.Token);
-                // let buffered TLS output (e.g. a final error frame) reach the peer and wait for its close reply
-                for (int i = 0; i < 40 && Ws.State is WebSocketState.CloseSent or WebSocketState.Open; i++) await Task.Delay(50);
+                await Link.CloseAsync(reason);
+                // Give the close frame and any final message (a DEVICE_REVOKED error, for example) time to reach the
+                // peer and let it answer the close: the old socket code waited up to 2 s for exactly this reason.
+                await Task.Delay(300);
             }
             catch { }
             try { _recvCts.Cancel(); } catch { }
-            try { if (Ws.State != WebSocketState.Closed) Ws.Abort(); } catch { }
+            try { if (Link.IsOpen) Link.Abort(); } catch { }
         });
     }
 
@@ -252,8 +290,18 @@ public sealed partial class DeckServer : IAsyncDisposable
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
             app.Use(async (ctx, next) =>
             {
-                // LAN only: reject public-internet sources outright
-                if (!NetUtil.IsPrivateOrLocal(ctx.Connection.RemoteIpAddress)) { ctx.Response.StatusCode = 403; return; }
+                // v2.2.0: cloudflared connects to this listener over loopback, so the peer address alone no longer says
+                // "LAN". Cloudflare stamps every tunnelled request with CF-Connecting-IP; that (and only that) marks a
+                // public path, and such a request must be E2EE-protected and may reach only the endpoints below.
+                var viaTunnel = !string.IsNullOrEmpty(ctx.Request.Headers["CF-Connecting-IP"].ToString());
+                ctx.Items["linkMode"] = viaTunnel ? "tunnel" : "lan";
+                if (viaTunnel)
+                {
+                    var p = ctx.Request.Path.Value ?? "";
+                    var allowed = p.StartsWith("/v1/ws", StringComparison.Ordinal) || p.StartsWith("/v1/pair/", StringComparison.Ordinal) || p.StartsWith("/v1/capabilities", StringComparison.Ordinal);
+                    if (!allowed) { ctx.Response.StatusCode = 403; return; }
+                }
+                else if (!NetUtil.IsPrivateOrLocal(ctx.Connection.RemoteIpAddress)) { ctx.Response.StatusCode = 403; return; }
                 ctx.Response.Headers["Cache-Control"] = "no-store";
                 await next();
             });
@@ -294,7 +342,9 @@ public sealed partial class DeckServer : IAsyncDisposable
         app.MapGet("/v1/capabilities", () => Results.Json(new
         {
             product = "TRAY Control Deck", hostId = _engine.Identity.HostId, appVersion = ProtocolInfo.AppVersion,
-            protocolVersions = ProtocolInfo.Supported, pairing = "qr-v1"
+            protocolVersions = ProtocolInfo.Supported, pairing = "qr-v1",
+            // v2.2.0: enough for a deck to know what this path supports — never an address list or a key.
+            e2ee = E2eeSuite.Supported, remote = _engine.RemoteAccess is null ? null : new { enabled = _engine.RemoteAccess.Enabled, e2eeRequired = true },
         }));
 
         app.MapPost("/v1/pair/claim", async ctx =>
@@ -320,9 +370,13 @@ public sealed partial class DeckServer : IAsyncDisposable
             if (body is null) { await Err(ErrorCodes.InvalidMessage, 400).ExecuteAsync(ctx); return; }
             try
             {
-                var (state, deviceId, token) = _engine.Pairing.Status(body.RequireString("claimId", 64), body.RequireString("claimSecret", 128), ctx.Connection.RemoteIpAddress?.ToString());
-                await Results.Json(new { status = state, deviceId, deviceToken = token, hostId = _engine.Identity.HostId, hostName = _engine.HostName, wol = state == "APPROVED" ? _engine.WolInfo() : null })
-                    .ExecuteAsync(ctx);
+                var (state, deviceId, token, e2eeSalt) = _engine.Pairing.StatusWithSalt(body.RequireString("claimId", 64), body.RequireString("claimSecret", 128), ctx.Connection.RemoteIpAddress?.ToString());
+                await Results.Json(new
+                {
+                    status = state, deviceId, deviceToken = token, hostId = _engine.Identity.HostId, hostName = _engine.HostName,
+                    e2eeSalt, e2ee = E2eeSuite.Supported, linkMode = ctx.Items["linkMode"] as string ?? "lan",
+                    wol = state == "APPROVED" ? _engine.WolInfo() : null
+                }).ExecuteAsync(ctx);
             }
             catch (PairingException pe) { await Err(pe.Code, 429).ExecuteAsync(ctx); }
             catch (ProtocolException pe) { await Err(pe.Code, 400).ExecuteAsync(ctx); }
@@ -372,16 +426,30 @@ public sealed partial class DeckServer : IAsyncDisposable
             if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
             if (_sessions.Count >= MaxSessions) { ctx.Response.StatusCode = 503; return; }
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { DangerousEnableCompression = false });
-            var s = new ClientSession(ws, ctx.Connection.RemoteIpAddress);
-            _sessions[s.ConnectionId] = s;
-            try { await RunSession(s); }
-            finally
-            {
-                _sessions.TryRemove(s.ConnectionId, out _);
-                if (s.Session != null) _engine.Auth.EndSession(s.Session);
-                if (s.Authenticated) _engine.OnSessionClosed(s);
-            }
+            var linkMode = ctx.Items["linkMode"] as string ?? "lan";
+            var socket = new WebSocketLink(ws);
+            try { await AcceptLinkAsync(socket, ctx.Connection.RemoteIpAddress, linkMode); }
+            finally { await socket.DisposeAsync(); }
         });
+    }
+
+    /// <summary>
+    /// Runs one deck session over any transport (TLS WebSocket on LAN/tunnel, UDP P2P link). Every transport goes
+    /// through the same hello → auth → E2EE handshake → command loop, so the security gates cannot be bypassed by
+    /// choosing a different path.
+    /// </summary>
+    public async Task AcceptLinkAsync(ILinkSocket link, IPAddress? remote, string linkMode)
+    {
+        if (_sessions.Count >= MaxSessions) { await link.CloseAsync("busy"); return; }
+        var s = new ClientSession(link, remote) { LinkMode = linkMode, E2eeRequired = linkMode != "lan" };
+        _sessions[s.ConnectionId] = s;
+        try { await RunSession(s); }
+        finally
+        {
+            _sessions.TryRemove(s.ConnectionId, out _);
+            if (s.Session != null) _engine.Auth.EndSession(s.Session);
+            if (s.Authenticated) _engine.OnSessionClosed(s);
+        }
     }
 
     private async Task RunSession(ClientSession s)
@@ -395,23 +463,19 @@ public sealed partial class DeckServer : IAsyncDisposable
         var limiter = new RateLimiter(60, TimeSpan.FromSeconds(1));
         try
         {
-            while (s.Ws.State == WebSocketState.Open && !s.Closing.IsCancellationRequested)
+            while (s.Link.IsOpen && !s.Closing.IsCancellationRequested)
             {
                 using var recvCts = CancellationTokenSource.CreateLinkedTokenSource(s.Closing);
-                recvCts.CancelAfter(s.Authenticated ? TimeSpan.FromSeconds(45) : helloDeadline - DateTime.UtcNow);
-                int len = 0;
-                WebSocketReceiveResult r;
-                do
-                {
-                    if (len >= buf.Length) { s.SendError(ErrorCodes.PayloadTooLarge); s.Close(WebSocketCloseStatus.MessageTooBig, "too big"); return; }
-                    r = await s.Ws.ReceiveAsync(new ArraySegment<byte>(buf, len, buf.Length - len), recvCts.Token);
-                    if (r.MessageType == WebSocketMessageType.Close) return;
-                    len += r.Count;
-                } while (!r.EndOfMessage);
+                var awaitingE2ee = s.Authenticated && s.E2ee is null && (s.E2eeOffered || s.E2eeRequired);
+                recvCts.CancelAfter(s.Authenticated ? (awaitingE2ee ? TimeSpan.FromSeconds(20) : TimeSpan.FromSeconds(45)) : helloDeadline - DateTime.UtcNow);
+                byte[] frame;
+                try { (frame, var closed) = await s.Link.ReceiveAsync(recvCts.Token); if (closed) return; }
+                catch (ProtocolException pe) { s.SendError(pe.Code); s.Close(WebSocketCloseStatus.MessageTooBig, "too big"); return; }
+                int len = frame.Length;
                 Interlocked.Add(ref s.BytesReceived, len);
                 if (!limiter.Allow("m")) { s.SendError(ErrorCodes.RateLimited); continue; }
                 Envelope e;
-                try { e = EnvelopeCodec.Parse(buf.AsSpan(0, len)); }
+                try { e = EnvelopeCodec.Parse(frame.AsSpan(0, len)); }
                 catch (ProtocolException pe)
                 {
                     s.SendError(pe.Code, pe.Message);
@@ -425,6 +489,18 @@ public sealed partial class DeckServer : IAsyncDisposable
                     if (e.Type != MessageTypes.Hello) { s.SendError(ErrorCodes.AuthRequired); s.Close(WebSocketCloseStatus.PolicyViolation, "hello required"); return; }
                     s.Locale = ErrorCodes.NormalizeLang(e.Body.GetString("locale", 32));
                     s.AppVersion = e.Body.GetString("appVersion", 32);
+                    var e2ee = e.Body["e2ee"] as JsonArray;
+                    s.E2eeOffered = e2ee is not null && e2ee.Any(v => v?.ToString() == E2eeSuite.Name);
+                    // A remote (tunnel/p2p) link never proceeds without the end-to-end layer, even if the deck forgot to ask.
+                    if (s.E2eeRequired && !s.E2eeOffered)
+                    {
+                        await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+                        {
+                            ["code"] = ErrorCodes.E2eeRequired, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeRequired).Message(s.Locale),
+                            ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeRequired).Hint(s.Locale),
+                        }, "e2ee required");
+                        return;
+                    }
                     s.PackageId = e.Body.GetString("packageId", 96) ?? e.Body.GetString("appId", 96);
                     var versions = e.Body["protocolVersions"] as JsonArray;
                     var common = versions?.Select(v => v is JsonValue jv && jv.TryGetValue<int>(out var i) ? i : -1).Intersect(ProtocolInfo.Supported).DefaultIfEmpty(-1).Max() ?? -1;
@@ -435,7 +511,12 @@ public sealed partial class DeckServer : IAsyncDisposable
                     }
                     helloDone = true;
                     challenge = CryptoUtil.RandomB64Url(32);
-                    s.Send(MessageTypes.HelloOk, new JsonObject { ["protocolVersion"] = common, ["hostId"] = _engine.Identity.HostId, ["hostName"] = _engine.HostName, ["appVersion"] = ProtocolInfo.AppVersion, ["serverTime"] = DateTime.UtcNow.ToString("O") });
+                    s.Send(MessageTypes.HelloOk, new JsonObject
+                    {
+                        ["protocolVersion"] = common, ["hostId"] = _engine.Identity.HostId, ["hostName"] = _engine.HostName,
+                        ["appVersion"] = ProtocolInfo.AppVersion, ["serverTime"] = DateTime.UtcNow.ToString("O"),
+                        ["e2ee"] = new JsonArray(E2eeSuite.Supported.Select(x => (JsonNode)x).ToArray()), ["linkMode"] = s.LinkMode,
+                    });
                     s.Send(MessageTypes.AuthChallenge, new JsonObject { ["challenge"] = challenge });
                     continue;
                 }
@@ -450,15 +531,29 @@ public sealed partial class DeckServer : IAsyncDisposable
                         // one live session per device: replace older one
                         foreach (var old in _sessions.Values.Where(x => x != s && x.DeviceId == dev.DeviceId)) old.Close(WebSocketCloseStatus.NormalClosure, "replaced");
                         s.Session = _engine.Auth.IssueSession(dev.DeviceId);
+                        s.AuthToken = e.Body.GetString("deviceToken", 128);
+                        // A device paired under 2.1.x has no E2EE salt yet: mint one now and hand it over with auth.ok.
+                        var salt = dev.E2eeSalt;
+                        if (string.IsNullOrEmpty(salt))
+                        {
+                            salt = CryptoUtil.RandomB64Url(32);
+                            _engine.Devices.SetE2eeSalt(dev.DeviceId, salt);
+                        }
+                        s.E2eeSaltB64 = salt;
                         _engine.Devices.Seen(dev.DeviceId, s.Remote?.ToString());
                         s.Send(MessageTypes.AuthOk, new JsonObject
                         {
                             ["sessionId"] = s.Session.SessionId, ["httpToken"] = s.Session.HttpToken, ["expiresAt"] = s.Session.ExpiresUtc.ToString("O"),
                             ["deviceName"] = dev.FriendlyName, ["wol"] = _engine.WolInfo(), ["remotePaused"] = _engine.RemotePaused,
-                            ["heartbeatSec"] = (int)HeartbeatInterval.TotalSeconds
+                            ["heartbeatSec"] = (int)HeartbeatInterval.TotalSeconds,
+                            ["hostId"] = _engine.Identity.HostId, ["linkMode"] = s.LinkMode, ["e2eeRequired"] = s.E2eeRequired, ["e2eeSalt"] = salt,
+                            ["remote"] = _engine.RemoteAccess?.StatusJson(),
+                            ["e2ee"] = new JsonArray(E2eeSuite.Supported.Select(x => (JsonNode)x).ToArray()),
                         });
                         _engine.Log.Info("server", "SESSION_AUTHENTICATED", $"device={dev.FriendlyName} ip={s.Remote}");
-                        _engine.OnSessionOnline(s);
+                        // v2.2.0: a deck that will encrypt is not "online" until its handshake finishes — otherwise the
+                        // first manifest/telemetry pushes would leave in the clear before the cipher exists.
+                        if (!s.E2eeOffered) MarkOnline(s);
                     }
                     catch (PairingException pe)
                     {
@@ -469,6 +564,50 @@ public sealed partial class DeckServer : IAsyncDisposable
                     catch (ProtocolException pe) { s.SendError(pe.Code, pe.Message); }
                     continue;
                 }
+                // ── v2.2.0 end-to-end layer ─────────────────────────────────────────────────────────────────────
+                if (s.E2ee is { } cipher)
+                {
+                    // On a protected session the only legal frame is an encrypted one; anything else is a downgrade attempt.
+                    if (e.Type != MessageTypes.E2eeData)
+                    {
+                        s.E2eeError = "PLAINTEXT_AFTER_E2EE";
+                        _engine.Log.Warn("security", "E2EE_PLAINTEXT_REJECTED", $"device={s.DeviceName} type={e.Type}");
+                        await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+                        {
+                            ["code"] = ErrorCodes.E2eeState, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeState).Message(s.Locale),
+                            ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeState).Hint(s.Locale),
+                        }, "e2ee state");
+                        return;
+                    }
+                    if (!TryOpenE2ee(cipher, e, out var innerEnvelope, out var why))
+                    {
+                        s.E2eeError = why;
+                        _engine.Log.Warn("security", "E2EE_FRAME_REJECTED", $"device={s.DeviceName} reason={why}");
+                        _engine.Audit.Add("security", "E2EE_FRAME_REJECTED", "warn", $"device={s.DeviceName} reason={why}");
+                        s.Close(WebSocketCloseStatus.PolicyViolation, "e2ee frame rejected");
+                        return;
+                    }
+                    e = innerEnvelope;
+                }
+                else if (e.Type is MessageTypes.E2eeClient or MessageTypes.E2eeConfirm)
+                {
+                    if (!await HandleE2eeAsync(s, e)) return;
+                    continue;
+                }
+                else if (s.E2eeRequired || s.E2eeOffered)
+                {
+                    // The deck asked for encryption (or this link requires it) but sent a command before the handshake.
+                    s.E2eeError = "HANDSHAKE_INCOMPLETE";
+                    _engine.Log.Warn("security", "E2EE_GATE", $"device={s.DeviceName} type={e.Type} required={s.E2eeRequired}");
+                    await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+                    {
+                        ["code"] = s.E2eeRequired ? ErrorCodes.E2eeRequired : ErrorCodes.E2eeState,
+                        ["message"] = ErrorCodes.Get(s.E2eeRequired ? ErrorCodes.E2eeRequired : ErrorCodes.E2eeState).Message(s.Locale),
+                        ["hint"] = ErrorCodes.Get(s.E2eeRequired ? ErrorCodes.E2eeRequired : ErrorCodes.E2eeState).Hint(s.Locale),
+                    }, "e2ee handshake");
+                    return;
+                }
+
                 switch (e.Type)
                 {
                     case MessageTypes.Ping:
@@ -498,6 +637,117 @@ public sealed partial class DeckServer : IAsyncDisposable
         }
     }
 
+    private void MarkOnline(ClientSession s)
+    {
+        if (s.Onlined) return;
+        s.Onlined = true;
+        _engine.OnSessionOnline(s);
+    }
+
+    /// <summary>v2.2.0: decrypt one e2ee.data frame and parse the inner envelope.</summary>
+    private static bool TryOpenE2ee(E2eeSession cipher, Envelope outer, out Envelope inner, out string error)
+    {
+        inner = null!;
+        error = "E2EE_BAD_FRAME";
+        var c = outer.Body.GetString("c", 100_000);
+        if (string.IsNullOrEmpty(c)) { error = "E2EE_EMPTY_FRAME"; return false; }
+        byte[] payload;
+        try { payload = E2eeHandshake.FromB64(c); }
+        catch (E2eeException) { error = "E2EE_BAD_BASE64"; return false; }
+        var plain = cipher.Open(payload, out var openError);
+        if (openError is not null) { error = openError; return false; }
+        try { inner = EnvelopeCodec.Parse(plain); }
+        catch (ProtocolException pe) { error = "E2EE_INNER_" + pe.Code; return false; }
+        if (inner.SessionId is not null && inner.SessionId != outer.SessionId) { error = "E2EE_SESSION_MISMATCH"; return false; }
+        return true;
+    }
+
+    /// <summary>
+    /// The PC side of the v2.2.0 handshake. The PSK is derived from the device token the deck just proved it knows and
+    /// the per-device salt; a wrong or missing proof closes the session instead of falling back to plaintext.
+    /// </summary>
+    private async Task<bool> HandleE2eeAsync(ClientSession s, Envelope e)
+    {
+        if (e.Type == MessageTypes.E2eeClient)
+        {
+            if (s.Handshake is not null || s.E2ee is not null || !s.E2eeOffered || string.IsNullOrEmpty(s.AuthToken) || string.IsNullOrEmpty(s.E2eeSaltB64) || s.DeviceId is null)
+            {
+                await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+                {
+                    ["code"] = ErrorCodes.E2eeFailed, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Message(s.Locale),
+                    ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Hint(s.Locale),
+                }, "e2ee state");
+                return false;
+            }
+            try
+            {
+                var psk = E2eeSuite.Psk(s.AuthToken, E2eeHandshake.FromB64(s.E2eeSaltB64));
+                var suite = E2eeSuite.SuiteInOffer(e.Body.ToJsonString()) ?? throw new E2eeException("SUITE_MISMATCH", "no supported suite in offer");
+                var hs = E2eeHandshake.Server(psk, _engine.Identity.HostId, s.DeviceId!, suite);
+                var reply = hs.ServerReply(e.Body.ToJsonString());
+                s.Handshake = hs;
+                s.E2eeStartedUtc = DateTime.UtcNow;
+                s.Send(MessageTypes.E2eeServer, JsonNode.Parse(reply) as JsonObject ?? new JsonObject());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                s.E2eeError = "HANDSHAKE_FAILED: " + ex.Message;
+                _engine.Log.Warn("security", "E2EE_HANDSHAKE_FAILED", $"device={s.DeviceName} {ex.Message}");
+                await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+                {
+                    ["code"] = ErrorCodes.E2eeFailed, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Message(s.Locale),
+                    ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Hint(s.Locale),
+                }, "e2ee failed");
+                return false;
+            }
+        }
+
+        // e2ee.confirm
+        if (s.Handshake is null)
+        {
+            await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+            {
+                ["code"] = ErrorCodes.E2eeState, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeState).Message(s.Locale),
+                ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeState).Hint(s.Locale),
+            }, "e2ee state");
+            return false;
+        }
+        try
+        {
+            s.Handshake.ServerVerify(e.Body.ToJsonString());
+            var session = s.Handshake.Finish();
+            // e2ee.ready goes out in the clear (it carries no secret beyond the fingerprint the two screens compare),
+            // then every later frame is sealed.
+            s.Send(MessageTypes.E2eeReady, new JsonObject
+            {
+                ["suite"] = E2eeSuite.Name, ["fingerprint"] = session.Fingerprint, ["sas"] = session.Sas,
+                ["code"] = session.ConfirmationCode(), ["linkMode"] = s.LinkMode,
+                ["establishedAt"] = session.EstablishedUtc.ToString("O"),
+            });
+            s.E2ee = session;
+            s.Handshake = null;
+            s.AuthToken = null;
+            s.E2eeError = null;
+            _engine.Log.Info("security", "E2EE_ESTABLISHED", $"device={s.DeviceName} link={s.LinkMode} fp={session.Fingerprint[..8]}");
+            _engine.Audit.Add("security", "E2EE_ESTABLISHED", "info", $"device={s.DeviceName} link={s.LinkMode} fp={session.Fingerprint[..8]}");
+            MarkOnline(s);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            s.E2eeError = "CONFIRM_FAILED: " + ex.Message;
+            _engine.Log.Warn("security", "E2EE_CONFIRM_FAILED", $"device={s.DeviceName} {ex.Message}");
+            _engine.Audit.Add("security", "E2EE_CONFIRM_FAILED", "warn", $"device={s.DeviceName}");
+            await s.SendAndCloseAsync(MessageTypes.Error, new JsonObject
+            {
+                ["code"] = ErrorCodes.E2eeFailed, ["message"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Message(s.Locale),
+                ["hint"] = ErrorCodes.Get(ErrorCodes.E2eeFailed).Hint(s.Locale),
+            }, "e2ee failed");
+            return false;
+        }
+    }
+
     private async Task HeartbeatLoop()
     {
         while (_app != null)
@@ -505,6 +755,7 @@ public sealed partial class DeckServer : IAsyncDisposable
             await Task.Delay(HeartbeatInterval);
             foreach (var s in _sessions.Values.Where(x => x.Authenticated))
             {
+                if (s.E2ee is null && (s.E2eeOffered || s.E2eeRequired)) continue; // still negotiating; the 20 s deadline owns it
                 if (Interlocked.Increment(ref s.HeartbeatMisses) > 3) { _engine.Log.Warn("server", "HEARTBEAT_LOST", s.DeviceName); s.Close(WebSocketCloseStatus.EndpointUnavailable, "heartbeat"); continue; }
                 s.Send(MessageTypes.Ping, new JsonObject { ["t"] = Stopwatch.GetTimestamp() });
             }

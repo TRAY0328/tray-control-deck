@@ -28,3 +28,22 @@
 
 **잔여 위험**: Studio 토큰은 엔진 프로세스 메모리에만 있으므로 엔진을 재시작하면 열려 있던 Studio 탭은 새로 고침 전까지
 403을 받습니다(의도). 기기가 새 실행 액션을 보내면 화면에 남지만 꺼진 채이며, 사용자가 Studio에서 직접 켜야 실행됩니다.
+
+## v2.2.0 — 외부 원격(터널·P2P) 위협과 방어
+
+| 위협 | 방어 (구현 위치) | 시험 |
+|---|---|---|
+| 중계자(터널 제공자)의 도청 | TLS 종료 지점 이후에도 내용은 E2EE(`Security/E2ee.cs`): X25519/P-256 + HKDF + AES-256-GCM, 방향별 키·카운터 nonce | `DeckV22TunnelOpacityTests` — TLS를 종료하는 프록시가 본 평문에 `profile.manifest`·`page.select`·`tileId`가 없음을 확인 |
+| 중간자 키 교체 | 핸드셰이크 전사에 대한 양방향 HMAC 증명(페어링 PSK). 다른 키로는 `E2EE_PROOF_FAILED` | `WrongPskDetected`, `RelayCannotImpersonateServer`, `e2ee-interop.mjs` |
+| 재전송·재정렬 | 128프레임 슬라이딩 창, 카운터·prefix 인증 | `ReplayRejected`, `DeckV22RemoteTests.ReplayedFrameRejected` |
+| 다운그레이드(암호화 끄기) | 터널·P2P 링크는 `e2eeRequired`로 강제, 인증 전 거절. 핸드셰이크 뒤 평문 프레임은 즉시 종료 | `TunnelRequiresE2ee`, `PlaintextAfterE2eeRejected`, `P2pPlaintextRejected` |
+| 원격 명령의 권한 상승 | 원격도 동일한 기기 토큰·세션·`/api/studio` 게이트·위험 동작 확인 절차를 그대로 통과 | 기존 v2.1.1 회귀 테스트 16건 |
+| 터널 주소의 무차별 접속 | 무작위 trycloudflare 호스트명 + 기기 인증 + E2EE. 페어링·capabilities 외 표면은 403 | `TunnelHttpSurfaceRestricted` |
+| P2P 초대 QR 탈취 | 초대는 1회용 nonce + 링크 키, 만료(기본 12시간), 사용 즉시 폐기. 연결 후에도 기기 인증·E2EE 필요 | `InviteSingleUse`, `P2pRejectsWrongKeyPunch` |
+| 원격 세션의 대역폭·배터리 | 원격 절약 모드: 미니뷰 5fps/45%/640px 상한 (`EngineHost.Live.StartScreen`) | (설계) |
+
+잔여 위험(정직한 경계):
+- 터널 제공자는 **메타데이터**(접속 시각, 바이트 수, 이 PC의 공인 IP, 시도 횟수)와 핸드셰이크의 공개키는 본다. 내용은 볼 수 없다.
+- **페어링 자체**는 세션 키가 생기기 전의 짧은 TLS 교환이므로, 터널로 페어링하면 그 순간 기기 이름·요청이 중계자에게 보인다. 가능하면 LAN에서 페어링하고, 밖에서는 이미 페어링된 기기로 접속한다.
+- 작업실(Linux)에서는 실제 Windows `cloudflared.exe`, 실제 Android 기기, 대칭형 NAT 통과를 시험하지 못했다. 터널 매니저는 가짜 프로세스로, P2P는 루프백 + 15% 손실 시뮬레이션으로 검증했다.
+- Android 네이티브 클라이언트의 E2EE(P-256) 코드는 이 환경에 JDK/Android SDK가 없어 컴파일·실기기 시험을 하지 못했다.

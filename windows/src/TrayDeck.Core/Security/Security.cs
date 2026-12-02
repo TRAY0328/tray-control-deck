@@ -124,6 +124,8 @@ public sealed class PendingClaim
     public DateTime CreatedUtc { get; } = DateTime.UtcNow;
     public string State { get; set; } = "PENDING"; // PENDING|APPROVED|DENIED|EXPIRED|DELIVERED
     public string? IssuedToken { get; set; }
+    /// <summary>v2.2.0: the per-device salt the deck needs for the E2EE key, delivered next to the token.</summary>
+    public string? E2eeSalt { get; set; }
 }
 
 public sealed class PairingException(string code, string msg) : Exception(msg)
@@ -209,8 +211,10 @@ public sealed class PairingService(HostIdentity identity, DeviceStore devices, A
             if (!_claims.TryGetValue(claimId, out var c) || c.State != "PENDING") return false;
             if (!approve) { c.State = "DENIED"; audit.Add("pairing", "PAIRING_DENIED", "info", c.DeviceName); return true; }
             var token = CryptoUtil.RandomB64Url(32);
-            devices.Add(c.DeviceId, c.DeviceName, c.Model, identity.CredentialHash(token));
+            var salt = CryptoUtil.RandomB64Url(32);
+            devices.Add(c.DeviceId, c.DeviceName, c.Model, identity.CredentialHash(token), salt);
             c.IssuedToken = token;
+            c.E2eeSalt = salt;
             c.State = "APPROVED";
             audit.Add("pairing", "DEVICE_PAIRED", "info", c.DeviceName);
         }
@@ -219,22 +223,27 @@ public sealed class PairingService(HostIdentity identity, DeviceStore devices, A
     }
 
     /// <summary>Claimer polls with its claimSecret; token is delivered exactly once then forgotten.</summary>
-    public (string state, string? deviceId, string? token) Status(string claimId, string claimSecret, string? address)
+    public (string state, string? deviceId, string? token) Status(string claimId, string claimSecret, string? address) =>
+        StatusWithSalt(claimId, claimSecret, address) is var (state, deviceId, token, _) ? (state, deviceId, token) : default;
+
+    /// <summary>v2.2.0: the status poll also delivers the device's E2EE salt (once, with the token).</summary>
+    public (string state, string? deviceId, string? token, string? e2eeSalt) StatusWithSalt(string claimId, string claimSecret, string? address)
     {
         if (!_statusLimiter.Allow(address ?? "?")) throw new PairingException(ErrorCodes.RateLimited, "rate limited");
         lock (_lock)
         {
             Cleanup();
-            if (!_claims.TryGetValue(claimId, out var c) || !CryptoUtil.FixedEquals(c.ClaimSecret, claimSecret)) return ("UNKNOWN", null, null);
+            if (!_claims.TryGetValue(claimId, out var c) || !CryptoUtil.FixedEquals(c.ClaimSecret, claimSecret)) return ("UNKNOWN", null, null, null);
             if (c.State == "APPROVED")
             {
                 var t = c.IssuedToken;
-                c.IssuedToken = null; c.State = "DELIVERED";
+                var salt = c.E2eeSalt;
+                c.IssuedToken = null; c.E2eeSalt = null; c.State = "DELIVERED";
                 _claims.Remove(claimId);
-                return ("APPROVED", c.DeviceId, t);
+                return ("APPROVED", c.DeviceId, t, salt);
             }
-            if (c.State == "DENIED") { _claims.Remove(claimId); return ("DENIED", null, null); }
-            return (c.State, null, null);
+            if (c.State == "DENIED") { _claims.Remove(claimId); return ("DENIED", null, null, null); }
+            return (c.State, null, null, null);
         }
     }
 

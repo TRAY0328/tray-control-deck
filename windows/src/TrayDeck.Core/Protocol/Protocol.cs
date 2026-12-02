@@ -41,7 +41,7 @@ public static class ProtocolInfo
     public const int MaxControlMessageBytes = 64 * 1024;
     public const int MaxDepth = 16;
     public const string ServiceType = "_traydeck._tcp";
-    public const string AppVersion = "2.1.1";
+    public const string AppVersion = "2.2.0";
 }
 
 public static class MessageTypes
@@ -72,11 +72,25 @@ public static class MessageTypes
     /// <summary>v2.1.0 pushes: shared cooldown seconds and the OBS control-center state.</summary>
     public const string CooldownState = "cooldown.state", ObsState = "obs.state";
 
+    // ── v2.2.0 end-to-end encryption (remote link) ──
+    /// <summary>deck → PC: ephemeral X25519 public key + nonce. First message of the E2EE handshake.</summary>
+    public const string E2eeClient = "e2ee.client";
+    /// <summary>PC → deck: its ephemeral key, nonce and the PSK proof over the transcript.</summary>
+    public const string E2eeServer = "e2ee.server";
+    /// <summary>deck → PC: the deck's PSK proof, closing the handshake.</summary>
+    public const string E2eeConfirm = "e2ee.confirm";
+    /// <summary>PC → deck: handshake accepted; carries the fingerprint, the SAS and the confirmation code.</summary>
+    public const string E2eeReady = "e2ee.ready";
+    /// <summary>Both ways: one encrypted inner envelope. The only frame type a relay ever sees on a protected link.</summary>
+    public const string E2eeData = "e2ee.data";
+    /// <summary>v2.2.0: how this PC can be reached from outside (tunnel address, P2P invite state, NAT verdict).</summary>
+    public const string RemoteState = "remote.state";
+
     public static readonly HashSet<string> ClientToServer =
     [
         Hello, AuthProof, Ping, Pong, ProfileAck, ProfileNack, PageSelect, PagePin, ActionInvoke, ActionQuery, ActionCancel,
         ControlUpdate, ControlEnd, TelemetrySubscribe, AmbientState, DeviceState, Disconnect, Error, ActionConfirm, ProfileEdit, DeckRestore, PresetImport,
-        LiveRequest
+        LiveRequest, E2eeClient, E2eeConfirm, E2eeData
     ];
 }
 

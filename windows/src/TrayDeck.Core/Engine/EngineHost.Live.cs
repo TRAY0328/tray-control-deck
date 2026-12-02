@@ -111,6 +111,14 @@ public sealed partial class EngineHost
         var fps = Math.Clamp((int)(b.GetLong("fps") ?? 10), 1, 15);
         var quality = Math.Clamp((int)(b.GetLong("quality") ?? 60), 20, 90);
         var maxWidth = Math.Clamp((int)(b.GetLong("maxWidth") ?? 960), 240, 1920);
+        // v2.2.0 saving profile: a session that came in over P2P or the tunnel is usually on mobile data and a
+        // battery, so the mini-view silently drops to 5 fps / 45 % / 640 px unless the deck already asked for less.
+        if (s.Thrifty)
+        {
+            fps = Math.Min(fps, 5);
+            quality = Math.Min(quality, 45);
+            maxWidth = Math.Min(maxWidth, 640);
+        }
         var monitor = b.GetString("monitor", 64);
         lock (_screenLock)
         {
@@ -154,7 +162,7 @@ public sealed partial class EngineHost
                 }
             }, ct);
         }
-        Reply(s, b, new JsonObject { ["ok"] = true, ["fps"] = fps, ["quality"] = quality });
+        Reply(s, b, new JsonObject { ["ok"] = true, ["fps"] = fps, ["quality"] = quality, ["maxWidth"] = maxWidth, ["thrifty"] = s.Thrifty });
         Audit.Add("deck", "SCREEN_VIEW_STARTED", "info", $"{s.DeviceName}: {fps}fps q{quality} w{maxWidth}");
     }
 

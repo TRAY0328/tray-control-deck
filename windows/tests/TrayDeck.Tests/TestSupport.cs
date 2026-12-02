@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.Json.Nodes;
 using TrayDeck.Core.Engine;
 using TrayDeck.Core.Platform;
+using TrayDeck.Core.Protocol;
+using TrayDeck.Core.Network.Remote;
 using TrayDeck.Core.Security;
 using TrayDeck.Core.Telemetry;
 
@@ -70,12 +72,24 @@ public sealed class TestDeckClient : IAsyncDisposable
     private readonly int _port;
     public HttpClient Http { get; }
     public ClientWebSocket? Ws { get; private set; }
+    public ILinkSocket? Link { get; private set; }
     public readonly ConcurrentQueue<JsonObject> Inbox = new();
     private readonly SemaphoreSlim _signal = new(0);
     private Task? _reader;
     private long _seq;
     public string? HttpToken { get; private set; }
     public JsonObject? AuthOk { get; private set; }
+    /// <summary>v2.2.0: set when ConnectAsync negotiated the end-to-end layer; every frame then travels inside it.</summary>
+    public E2eeSession? E2ee { get; private set; }
+    public E2eeHandshake? Handshake { get; private set; }
+    public JsonObject? E2eeReady { get; private set; }
+    public string? E2eeSalt { get; private set; }
+    private readonly TaskCompletionSource _e2eeKey = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int PlaintextFramesAfterE2ee { get; private set; }
+    public string TokenForTest { get; set; } = "";
+    public string DeviceIdForTest { get; private set; } = "";
+    /// <summary>True when the test handed the link in (ConnectOverAsync) and the client should dispose it.</summary>
+    public bool OwnsLink { get; set; }
 
     public static bool PinMatches(X509Certificate? cert, string pin) =>
         cert is not null && Convert.ToBase64String(SHA256.HashData(X509CertificateLoader.LoadCertificate(cert.GetRawCertData()).PublicKey.ExportSubjectPublicKeyInfo())) == pin;
@@ -107,51 +121,142 @@ public sealed class TestDeckClient : IAsyncDisposable
         return (deviceId, st["deviceToken"]?.ToString() ?? "");
     }
 
-    public async Task ConnectAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true)
+    public async Task ConnectAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null, (string name, string value)[]? headers = null)
     {
         Ws = new ClientWebSocket();
         Ws.Options.RemoteCertificateValidationCallback = (_, c, _, _) => PinMatches(c, _pin);
+        foreach (var (n, v) in headers ?? []) Ws.Options.SetRequestHeader(n, v);
         await Ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_port}/v1/ws"), CancellationToken.None);
+        Link = new WebSocketLink(Ws);
+        await HandshakeAsync(deviceId, token, versions, expectOk, e2ee, salt);
+    }
+
+    /// <summary>Runs the deck half of hello → auth → E2EE over whatever transport already carries the session (P2P link included).</summary>
+    public async Task HandshakeAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null)
+    {
+        if (Link is null) throw new InvalidOperationException("link first");
         _reader = Task.Run(ReadLoop);
-        await SendAsync("hello", new JsonObject { ["protocolVersions"] = new JsonArray((versions ?? [1]).Select(v => (JsonNode)v).ToArray()), ["deviceId"] = deviceId });
+        DeviceIdForTest = deviceId;
+        var hello = new JsonObject { ["protocolVersions"] = new JsonArray((versions ?? [1]).Select(v => (JsonNode)v).ToArray()), ["deviceId"] = deviceId };
+        if (e2ee) hello["e2ee"] = new JsonArray((JsonNode)E2eeSuite.Name);
+        await SendAsync("hello", hello);
         if (versions is not null && !versions.Contains(1)) return;
         var ch = await WaitFor("auth.challenge");
         await SendAsync("auth.proof", new JsonObject { ["deviceId"] = deviceId, ["deviceToken"] = token, ["challenge"] = ch["body"]!["challenge"]!.ToString() });
         if (!expectOk) return;
         AuthOk = (JsonObject)(await WaitFor("auth.ok"))["body"]!;
+        E2eeSalt = salt ?? AuthOk["e2eeSalt"]?.ToString();
         HttpToken = AuthOk["httpToken"]!.ToString();
         Http.DefaultRequestHeaders.Authorization = new("Bearer", HttpToken);
+        if (e2ee) await NegotiateE2eeAsync(token);
     }
 
-    public Task SendAsync(string type, JsonObject body) => SendRawAsync(new JsonObject
+    /// <summary>Connects over an already-established link (the UDP P2P path) instead of a TLS WebSocket.</summary>
+    public async Task ConnectOverAsync(ILinkSocket link, string deviceId, string token, bool e2ee = true, string? salt = null)
+    {
+        Link = link;
+        OwnsLink = false;
+        await HandshakeAsync(deviceId, token, null, true, e2ee, salt);
+    }
+
+    /// <summary>Opens the socket and sends hello only — for the tests that expect the engine to refuse before auth.</summary>
+    public async Task HelloOnlyAsync(string deviceId, JsonArray? e2ee, (string name, string value)[]? headers = null)
+    {
+        Ws = new ClientWebSocket();
+        Ws.Options.RemoteCertificateValidationCallback = (_, c, _, _) => PinMatches(c, _pin);
+        foreach (var (n, v) in headers ?? []) Ws.Options.SetRequestHeader(n, v);
+        await Ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_port}/v1/ws"), CancellationToken.None);
+        Link = new WebSocketLink(Ws);
+        await HelloOverAsync(deviceId, e2ee);
+    }
+
+    public async Task HelloOverAsync(string deviceId, JsonArray? e2ee)
+    {
+        _reader = Task.Run(ReadLoop);
+        var hello = new JsonObject { ["protocolVersions"] = new JsonArray((JsonNode)1), ["deviceId"] = deviceId };
+        if (e2ee is not null) hello["e2ee"] = e2ee;
+        await SendAsync("hello", hello);
+    }
+
+    /// <summary>The deck's half of the v2.2.0 handshake, from the salt the pair/status reply (or auth.ok) carried.</summary>
+    public async Task NegotiateE2eeAsync(string token)
+    {
+        Assert.False(string.IsNullOrEmpty(E2eeSalt), "server did not hand out an E2EE salt");
+        var psk = E2eeSuite.Psk(token, E2eeHandshake.FromB64(E2eeSalt!));
+        Handshake = E2eeHandshake.Client(psk, AuthOk!["hostId"]?.ToString() ?? "", DeviceIdForTest);
+        await SendAsync(MessageTypes.E2eeClient, JsonNode.Parse(Handshake.ClientOffer()) as JsonObject ?? new JsonObject());
+        var reply = (await WaitFor(MessageTypes.E2eeServer))["body"]!.ToJsonString();
+        var confirm = Handshake.ClientConfirm(reply);
+        await SendAsync(MessageTypes.E2eeConfirm, JsonNode.Parse(confirm) as JsonObject ?? new JsonObject());
+        E2eeReady = (JsonObject)(await WaitFor(MessageTypes.E2eeReady))["body"]!;
+        E2ee = Handshake.Finish();
+        _e2eeKey.TrySetResult();
+    }
+
+    public Task SendAsync(string type, JsonObject body)
+    {
+        var inner = new JsonObject
+        {
+            ["protocolVersion"] = 1, ["type"] = type, ["messageId"] = Guid.NewGuid().ToString(), ["seq"] = Interlocked.Increment(ref _seq), ["sentAt"] = DateTime.UtcNow.ToString("O"), ["body"] = body
+        };
+        if (E2ee is { } cipher && type != MessageTypes.E2eeClient && type != MessageTypes.E2eeConfirm && type != "hello" && type != "auth.proof")
+        {
+            var (seq, payload) = cipher.Seal(Encoding.UTF8.GetBytes(inner.ToJsonString()));
+            var outer = new JsonObject
+            {
+                ["protocolVersion"] = 1, ["type"] = MessageTypes.E2eeData, ["messageId"] = Guid.NewGuid().ToString(), ["seq"] = Interlocked.Increment(ref _seq),
+                ["sentAt"] = DateTime.UtcNow.ToString("O"),
+                ["body"] = new JsonObject { ["s"] = seq, ["c"] = Convert.ToBase64String(payload).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+            };
+            return SendRawAsync(outer.ToJsonString());
+        }
+        return SendRawAsync(inner.ToJsonString());
+    }
+
+    /// <summary>Sends a frame exactly as given (used to test that plaintext is refused once encryption is on).</summary>
+    public Task SendPlaintextAfterE2eeAsync(string type, JsonObject body) => SendRawAsync(new JsonObject
     {
         ["protocolVersion"] = 1, ["type"] = type, ["messageId"] = Guid.NewGuid().ToString(), ["seq"] = Interlocked.Increment(ref _seq), ["sentAt"] = DateTime.UtcNow.ToString("O"), ["body"] = body
     }.ToJsonString());
 
-    public async Task SendRawAsync(string json) => await Ws!.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
+    public async Task SendRawAsync(string json) => await Link!.SendAsync(Encoding.UTF8.GetBytes(json), CancellationToken.None);
 
     private async Task ReadLoop()
     {
         var buf = new byte[1 << 20];
         try
         {
-            while (Ws!.State == WebSocketState.Open)
+            while (Link!.IsOpen)
             {
-                int len = 0; WebSocketReceiveResult r;
-                do { r = await Ws.ReceiveAsync(new ArraySegment<byte>(buf, len, buf.Length - len), CancellationToken.None); len += r.Count; } while (!r.EndOfMessage);
-                if (r.MessageType == WebSocketMessageType.Close) break;
+                var (frame, closed) = await Link.ReceiveAsync(CancellationToken.None);
+                if (closed) break;
+                frame.CopyTo(buf, 0);
+                int len = frame.Length;
                 var o = (JsonObject)JsonNode.Parse(buf.AsSpan(0, len))!;
+                if (o["type"]?.ToString() == MessageTypes.E2eeData)
+                {
+                    // The deck can only open it once its half of the handshake finished; hold the frame until then.
+                    try { await _e2eeKey.Task.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+                    var cipher = E2ee ?? throw new InvalidOperationException("encrypted frame before the key was ready");
+                    var payload = E2eeHandshake.FromB64(o["body"]!["c"]!.ToString());
+                    var plain = cipher.Open(payload, out var err);
+                    if (err is not null) { PlaintextE2eeError = err; _signal.Release(); continue; }
+                    o = (JsonObject)JsonNode.Parse(plain)!;
+                    DecryptedFrames++;
+                }
                 if (o["type"]?.ToString() == "ping") await SendAsync("pong", new JsonObject { ["t"] = o["body"]!["t"]!.DeepClone() });
                 Inbox.Enqueue(o); _signal.Release();
             }
         }
         catch (Exception ex) { CloseReason = ex.GetType().Name + ": " + ex.Message; }
-        CloseReason ??= $"socket {Ws?.State} status={Ws?.CloseStatus} desc={Ws?.CloseStatusDescription}";
+        CloseReason ??= $"link open={Link?.IsOpen} status={Ws?.CloseStatus} desc={Ws?.CloseStatusDescription}";
         Closed = true; _signal.Release();
     }
 
     public bool Closed { get; private set; }
     public string? CloseReason { get; private set; }
+    public string? PlaintextE2eeError { get; private set; }
+    public int DecryptedFrames { get; private set; }
 
     public async Task<JsonObject> WaitFor(string type, Func<JsonObject, bool>? pred = null, int timeoutMs = 8000)
     {
@@ -174,6 +279,7 @@ public sealed class TestDeckClient : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { if (Ws?.State == WebSocketState.Open) await Ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", new CancellationTokenSource(1000).Token); } catch { }
+        if (OwnsLink && Link is not null) { try { await Link.DisposeAsync(); } catch { } }
         Ws?.Dispose(); Http.Dispose();
         if (_reader != null) try { await _reader.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
     }

@@ -201,3 +201,18 @@ Not verified here (BLOCKED — needs Windows / an Android device)
 - **Notification permission / media store saving** (Android 13+/29+) are compiled but not run on a device.
 - **Windows build of the new WinForms overlay + file browser**: compiled only with Roslyn on Linux for Core; the
   `TrayDeck.Platform.Windows` project builds in CI on `windows-latest`.
+
+## v2.2.0 — 원격 접속의 미검증 항목
+
+- **실제 cloudflared.exe**: 작업실(Linux)에는 Windows 바이너리가 없어, 터널 매니저는 가짜 자식 프로세스(공개
+  주소를 출력하고 종료되지 않는 스크립트)로 기동·URL 파싱·감시·종료 정리·타임아웃을 검증했습니다. 실제
+  Cloudflare 엣지와의 연결, QUIC/UDP 차단 환경에서의 폴백은 실기기에서 확인해야 합니다.
+- **실제 NAT 통과**: P2P는 루프백에서 홀펀칭·재전송(15% 손실 시뮬레이션)을 검증했습니다. 서로 다른 NAT 뒤의
+  두 기기, 특히 대칭형 NAT·기업/학교 방화벽에서의 통과는 시험하지 못했습니다. NAT 판정(STUN)도 목 응답기로만
+  검증했습니다.
+- **Android E2EE 클라이언트**: `net/E2ee.kt`(P-256 ECDH + HKDF + AES-GCM)와 `DeckClient` 연동은 작성했지만,
+  이 환경에 JDK/Android SDK가 없어 **컴파일하지 못했습니다**. Actions 빌드와 실기기 연결로 확인해야 합니다.
+- **Android P2P**: 엔진(PC) 쪽 P2P 링크는 완성·시험되었으나, 안드로이드 클라이언트의 UDP 링크 구현은 이번
+  버전에 포함되지 않았습니다. 폰에서는 LAN → 터널(둘 다 E2EE)로 연결됩니다.
+- **터널 경유 페어링의 메타데이터**: 세션 키가 생기기 전의 짧은 TLS 교환이므로 그 순간 기기 이름이 중계자에게
+  보입니다. 가능하면 LAN에서 페어링하세요.

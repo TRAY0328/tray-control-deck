@@ -25,6 +25,10 @@ data class HostRecord(
     val deviceId: String,
     val sealedToken: String, // base64 of SecretBox.seal(token)
     val wol: WolInfo? = null,
+    /** v2.2.0: public tunnel address handed out when remote access is on (null = LAN only). */
+    val remoteUrl: String? = null,
+    /** v2.2.0: per-device salt for the end-to-end key (the PSK itself is derived from the token). */
+    val e2eeSalt: String? = null,
     val pairedAt: Long = System.currentTimeMillis(),
     val lastAddress: String? = null,
 )
@@ -51,6 +55,10 @@ class CredentialStore(private val file: File, private val box: SecretBox) {
     }
 
     fun updateWol(w: WolInfo?) { val r = load() ?: return; if (w != null && w != r.wol) save(r.copy(wol = w)) }
+
+    fun updateE2eeSalt(salt: String) { val r = load() ?: return; if (salt != r.e2eeSalt) save(r.copy(e2eeSalt = salt)) }
+
+    fun updateRemoteUrl(url: String?) { val r = load() ?: return; if (url != r.remoteUrl) save(r.copy(remoteUrl = url)) }
 
     fun clear() { cached = null; file.delete() }
 }

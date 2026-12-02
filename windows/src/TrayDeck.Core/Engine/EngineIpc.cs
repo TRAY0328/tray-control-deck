@@ -8,6 +8,8 @@ using TrayDeck.Core.Model;
 using TrayDeck.Core.Network;
 using TrayDeck.Core.Platform;
 using TrayDeck.Core.Protocol;
+using TrayDeck.Core.Security;
+using TrayDeck.Core.Network.Remote;
 using TrayDeck.Core.Storage;
 
 namespace TrayDeck.Core.Engine;
@@ -21,11 +23,27 @@ public static class EngineIpc
     private static JsonNode? J<T>(T v) => JsonNodeFrom(v);
     private static JsonNode? JsonNodeFrom<T>(T v) => System.Text.Json.JsonSerializer.SerializeToNode(v, Json.Options);
 
-    public static JsonObject QrPayload(EngineHost e, Security.PairingTicket t) => new()
+    public static JsonObject QrPayload(EngineHost e, Security.PairingTicket t)
     {
-        ["v"] = 1, ["hostId"] = e.Identity.HostId, ["hostName"] = e.HostName, ["addresses"] = new JsonArray(NetUtil.LanAddresses().Select(a => (JsonNode)a).ToArray()),
-        ["port"] = e.Server.Port, ["spkiSha256"] = e.Identity.SpkiPin, ["pairingId"] = t.PairingId, ["nonce"] = t.Nonce, ["expiresAt"] = t.ExpiresAtUtc.ToString("O")
-    };
+        var qr = new JsonObject
+        {
+            ["v"] = 1, ["hostId"] = e.Identity.HostId, ["hostName"] = e.HostName, ["addresses"] = new JsonArray(NetUtil.LanAddresses().Select(a => (JsonNode)a).ToArray()),
+            ["port"] = e.Server.Port, ["spkiSha256"] = e.Identity.SpkiPin, ["pairingId"] = t.PairingId, ["nonce"] = t.Nonce, ["expiresAt"] = t.ExpiresAtUtc.ToString("O"),
+            ["e2ee"] = new JsonArray(E2eeSuite.Supported.Select(x => (JsonNode)x).ToArray()),
+        };
+        // v2.2.0: pairing from outside the LAN goes through the tunnel, and the deck learns both the address and the
+        // E2EE requirement from the QR itself.
+        if (e.Remote is { Enabled: true } remote)
+        {
+            qr["remote"] = new JsonObject
+            {
+                ["tunnel"] = remote.Tunnel.PublicUrl,
+                ["e2eeRequired"] = true,
+                ["p2p"] = remote.Invite is { } invite ? P2pSignaling.Encode(invite) : null,
+            };
+        }
+        return qr;
+    }
 
     public static void Register(IpcServer ipc, EngineHost e)
     {
@@ -192,6 +210,34 @@ public static class EngineIpc
             var set = (p["ids"] as JsonArray)?.Select(x => x!.ToString()).Take(100).ToHashSet() ?? [];
             e.TelemetryStore.Recorded = set; e.Settings.Set("history.sensors", set); return JsonValue.Create(set.Count);
         });
+
+        // ── remote access (v2.2.0)
+        RegJson("remote.status", _ => e.Remote.StatusJson());
+        Reg("remote.enable", async p => { await e.Remote.SetEnabledAsync(p["enabled"]?.GetValue<bool>() == true); return e.Remote.StatusJson(); });
+        Reg("remote.policy", p =>
+        {
+            var policy = p["policy"]?.ToString() ?? "auto";
+            if (policy is not ("auto" or "p2p" or "tunnel" or "lan")) throw new ProtocolException(ErrorCodes.InvalidMessage, "policy");
+            e.Settings.Set(RemoteAccessManager.SettingPolicy, policy);
+            return Task.FromResult<JsonNode?>(e.Remote.StatusJson());
+        });
+        Reg("remote.tunnel.restart", async _ => { await e.Remote.RestartTunnelAsync(); return (JsonNode?)e.Remote.StatusJson(); });
+        Reg("remote.tunnel.auto", p => { e.Remote.SetTunnelAutoStart(p["auto"]?.GetValue<bool>() != false); return Task.FromResult<JsonNode?>(e.Remote.StatusJson()); });
+        Reg("remote.p2p.invite", async p =>
+        {
+            var minutes = Math.Clamp(p["minutes"]?.GetValue<int>() ?? 720, 5, 1440);
+            var invite = await e.Remote.CreateInviteAsync(p["deviceId"]?.ToString(), TimeSpan.FromMinutes(minutes), CancellationToken.None);
+            return new JsonObject
+            {
+                ["code"] = invite is null ? null : P2pSignaling.Encode(invite),
+                ["expiresAt"] = invite?.ExpiresUtc.ToString("O"),
+                ["candidates"] = invite?.Candidates.Count ?? 0,
+                ["status"] = e.Remote.StatusJson(),
+            };
+        });
+        Reg("remote.p2p.revoke", async _ => { await e.Remote.RevokeInviteAsync(); return (JsonNode?)e.Remote.StatusJson(); });
+        Reg("remote.nat", async _ => { await e.Remote.ProbeNatAsync(); return e.Remote.StatusJson(); });
+        RegJson("remote.cloudflared.locate", _ => e.Remote.Tunnel.LocateBinary());
 
         // ── pairing & devices
         RegJson("pairing.start", _ =>

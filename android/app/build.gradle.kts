@@ -21,8 +21,8 @@ android {
         applicationId = "com.tray.controldeck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13         // v2.1.0 shipped code 12; a 2.1.1 build must be strictly higher to install over it
-        versionName = "2.1.1"
+        versionCode = 14         // v2.2.0: strictly higher than 2.1.1 (13) so it installs over the security release
+        versionName = "2.2.0"
 
         // English edition: -PtrayDefaultLang=en builds the same package/versionCode with English as the
         // default UI language (the in-app language picker still switches to Korean/Japanese/Chinese).

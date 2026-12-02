@@ -971,7 +971,10 @@ function drawTop() {
   const col = S.link.state === 'ONLINE' ? 'var(--ok)' : ['DEGRADED', 'SYNCING', 'CONNECTING', 'AUTHENTICATING', 'DISCOVERING', 'RECONNECTING'].includes(S.link.state) ? 'var(--warn)' : 'var(--bad)';
   const rtt = S.prefs.showRtt && S.profile.settings?.showRtt !== false && S.rtt?.median != null ? `<span class="rtt">${Math.round(S.rtt.median)} ms</span>` : '';
   const bat = S.device?.battery != null ? `<span class="rtt">${S.device.charging ? '⚡' : ''}${S.device.battery}%</span>` : '';
-  bar.innerHTML = `<span class="pill"><span class="dot" style="--c:${col}"></span>${esc(S.link.host || 'PC')} · ${esc(linkLabel())}</span>${rtt}<span class="sp"></span>
+  const LINK_KEY = { lan: 'deck.link.lan', p2p: 'deck.link.p2p', tunnel: 'deck.link.tunnel' };
+  const modeKey = LINK_KEY[S.link.link] || LINK_KEY.lan;
+  const link = S.link.e2ee ? `<button class="pill" id="tE2ee" style="border:0;cursor:pointer">🔒 ${esc(t(modeKey))}</button>` : '';
+  bar.innerHTML = `<span class="pill"><span class="dot" style="--c:${col}"></span>${esc(S.link.host || 'PC')} · ${esc(linkLabel())}</span>${link}${rtt}<span class="sp"></span>
     <button class="pagename" id="tPages">${esc(pg?.name || '')} <span style="color:var(--dim);font-weight:500;margin-left:6px">${S.page + 1}/${ps.length}</span></button>${bat}
     <button class="ibtn ${V21 && V21.isVoice() ? 'on' : ''}" id="tMic" aria-label="${t('deck.v21.voice.title')}" title="${t('deck.v21.voice.title')}">${icon('mic')}</button>
     <button class="ibtn" id="tPad" aria-label="${t('deck.v18.pad.title')}" title="${t('deck.v18.pad.title')}">${icon('mouse')}</button>
@@ -980,6 +983,17 @@ function drawTop() {
     <button class="ibtn ${S.prefs.pinned ? 'on' : ''}" id="tPin" aria-label="${S.prefs.pinned ? t('deck.top.unpin') : t('deck.top.pin')}">${icon('pin')}</button>
     <button class="ibtn" id="tPpt" aria-label="${t('deck.v17.present.title')}" title="${t('deck.v17.present.title')}">${icon('monitor')}</button>
     <button class="ibtn" id="tSet" aria-label="${t('deck.top.settings')}">${icon('settings')}</button>`;
+  const e2eeBtn = $('#tE2ee');
+  if (e2eeBtn) e2eeBtn.onclick = () => {
+    const LINK_KEY2 = { lan: 'deck.link.lan', p2p: 'deck.link.p2p', tunnel: 'deck.link.tunnel' };
+    const modeKey = LINK_KEY2[S.link.link] || LINK_KEY2.lan;
+    const box = h('div', 'col'); box.style.gap = '10px';
+    box.append(
+      h('div', 'kv', `<dt>${t('deck.e2ee.code')}</dt><dd class="mono">${esc(S.link.code || '')}</dd><dt>${t('deck.e2ee.fingerprint')}</dt><dd class="mono tiny" style="word-break:break-all">${esc(S.link.fingerprint || '')}</dd>`),
+      h('p', 'dim small', t('deck.e2ee.compare')),
+      h('div', 'chips', `<span class="chip">${icon('shield')}${esc(t(modeKey))}</span>` + (S.link.link && S.link.link !== 'lan' ? `<span class="chip">${esc(t('deck.link.saving'))}</span>` : '')));
+    sheet(t('deck.e2ee.title'), box);
+  };
   $('#tPages').onclick = openPages; $('#tHome').onclick = () => goToId(S.profile.homePageId);
   $('#tMic').onclick = () => v21().openVoice();
   $('#tPad').onclick = () => v18().openTrackpad();

@@ -169,7 +169,11 @@ class DeckBridge(private val app: DeckApp, private val web: WebView, private val
     private fun linkJson(): JsonObject {
         val st = client.state.value; val err = client.error.value
         return jsonOf("state" to st.name, "ko" to st.label(), "canControl" to st.canControl, "paired" to (client.creds.load() != null), "host" to client.hostName.value,
-            "error" to err?.let { jsonOf("code" to it.code, "message" to it.message, "hint" to it.hint) })
+            "error" to err?.let { jsonOf("code" to it.code, "message" to it.message, "hint" to it.hint) },
+            // v2.2.0: the deck shows which path it is on and the code the user compares with the PC
+            "link" to client.linkMode, "e2ee" to client.e2eeActive,
+            "fingerprint" to client.e2eeFingerprint, "code" to client.e2eeCode,
+            "remoteUrl" to client.creds.load()?.remoteUrl)
     }
 
     private fun profileJson(p: Profile?): JsonElement = p?.let { DeckJson.encodeToJsonElement(Profile.serializer(), it) } ?: JsonNull

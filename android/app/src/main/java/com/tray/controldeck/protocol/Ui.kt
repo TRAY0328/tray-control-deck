@@ -75,6 +75,8 @@ object Ui {
         "오프라인" to mapOf("ko" to "오프라인", "en" to "Offline", "ja" to "オフライン", "zh-CN" to "离线"),
         "올바르지 않은 페어링 정보입니다." to mapOf("ko" to "올바르지 않은 페어링 정보입니다.", "en" to "The pairing information is not valid.", "ja" to "正しくないペアリング情報です。", "zh-CN" to "配对信息无效。"),
         "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." to mapOf("ko" to "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.", "en" to "Too many requests. Try again in a moment.", "ja" to "リクエストが多すぎます。しばらくしてからお試しください。", "zh-CN" to "请求过多，请稍后再试。"),
+        "원격 접속이 꺼져 있습니다" to mapOf("ko" to "원격 접속이 꺼져 있습니다", "en" to "원격 접속이 꺼져 있습니다", "ja" to "원격 접속이 꺼져 있습니다", "zh-CN" to "원격 접속이 꺼져 있습니다"),
+        "원격 접속이 켜져 있습니다" to mapOf("ko" to "원격 접속이 켜져 있습니다", "en" to "원격 접속이 켜져 있습니다", "ja" to "원격 접속이 켜져 있습니다", "zh-CN" to "원격 접속이 켜져 있습니다"),
         "응답이 없어 결과를 확인하지 못했습니다" to mapOf("ko" to "응답이 없어 결과를 확인하지 못했습니다", "en" to "No response — the result could not be confirmed", "ja" to "応答がないため結果を確認できませんでした", "zh-CN" to "没有响应，无法确认结果"),
         "이 기기에서 재생할 수 없는 영상 형식입니다." to mapOf("ko" to "이 기기에서 재생할 수 없는 영상 형식입니다.", "en" to "This device cannot play that video format.", "ja" to "この端末では再生できない映像形式です。", "zh-CN" to "本设备无法播放此视频格式。"),
         "이미 사용된 QR 코드입니다. 새 QR을 만들어 주세요." to mapOf("ko" to "이미 사용된 QR 코드입니다. 새 QR을 만들어 주세요.", "en" to "This QR code was already used. Create a new one.", "ja" to "すでに使用された QR コードです。新しい QR を作成してください。", "zh-CN" to "此 QR 码已被使用，请生成新的。"),

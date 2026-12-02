@@ -1,0 +1,2 @@
+{"timestamp":"2026-12-02T00:18:49.5623995Z","level":"info","component":"security","eventCode":"HOST_IDENTITY_CREATED","correlationId":null,"durationMs":null,"details":""}
+{"timestamp":"2026-12-02T00:18:50.0177473Z","level":"info","component":"engine","eventCode":"ENGINE_STARTED","correlationId":null,"durationMs":null,"details":"port=43996 host=workspace platform=dev-headless-linux profile=default rev=1"}

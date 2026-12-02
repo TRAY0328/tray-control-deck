@@ -161,3 +161,22 @@ no relay. **v2.1.0 adds nine surfaces and turns the PC into its own build machin
 | `SHA256SUMS.txt` | Every file above |
 
 iOS/iPadOS has no install file: open `/deck` on the engine in Safari and "Add to Home Screen" installs the PWA.
+
+## v2.2.0 — Remote access (P2P + account-free tunnel + end-to-end encryption)
+
+Control the PC you left running at home from anywhere, with no central server of ours.
+
+- **E2EE**: X25519 (or P-256) → HKDF-SHA256 → AES-256-GCM, per-direction keys and counters, 128-frame replay window.
+  Handshake proofs are keyed by the pairing secret, so a relay cannot swap keys or force a downgrade. Both screens
+  show an 8-digit confirmation code and a 26-character fingerprint.
+- **Tunnel**: the engine runs `cloudflared tunnel --url … --no-tls-verify --no-autoupdate` as a child process, reads
+  the public address, probes readiness, restarts with backoff, and kills the child on exit. Missing binary is reported
+  honestly with a download address.
+- **P2P**: public STUN + a one-use QR invite, UDP hole punching, a small reliable layer, E2EE on top.
+- **UI**: a remote card in Studio (mode badge, tunnel address/QR, P2P invite QR, NAT verdict, fingerprints and
+  per-session link badges) and a 🔒 badge + confirmation sheet on the deck, in ko/en/ja/zh-CN.
+- Remote sessions default to the saving profile (5 fps / 45 % / 640 px mini-view).
+
+Verified in this environment: 315/315 .NET tests (Roslyn csc + xUnit runner; `dotnet test` cannot restore here),
+18/18 C#↔JS E2EE interop checks, Playwright Studio + web-deck run with 0 JS errors. Not verified here: a real Windows
+`cloudflared.exe`, real Android devices, symmetric-NAT traversal, and the Kotlin E2EE client (no JDK/Android SDK).

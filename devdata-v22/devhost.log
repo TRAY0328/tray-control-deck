@@ -1,0 +1,5 @@
+QR_PAYLOAD {"v":1,"hostId":"6ea76c9d-39ec-48f0-8116-3413afffa6e4","hostName":"workspace","addresses":["10.100.0.2"],"port":32803,"spkiSha256":"bYKrxzlj3nao87mSjkgZnXlXeaBuHeiPi2xx3r4mqJw=","pairingId":"bd2adaf1-528f-4cfc-803c-2c159554ac51","nonce":"SglV-Kc121ThUh8lBZi45yZ2lx-tbj7Iuc8HtCBRyUs","expiresAt":"2026-12-02T00:38:29.0235633Z","e2ee":["x25519-hkdf-sha256-aes256gcm","p256-hkdf-sha256-aes256gcm"]}
+DevHost listening on 32803 (ok). Ctrl+C to stop.
+EVENT pairing.request {"claimId":"a77853b5-d76c-4585-92ab-fcce2693e0cf","deviceName":"Web Deck","model":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.","address":"127.0.0.1"}
+EVENT device.connected {"deviceId":"web-183793a4-8e4","name":"Web Deck","address":"127.0.0.1"}
+EVENT device.disconnected {"deviceId":"web-183793a4-8e4","name":"Web Deck"}
