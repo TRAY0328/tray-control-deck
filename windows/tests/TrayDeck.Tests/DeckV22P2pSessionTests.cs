@@ -45,6 +45,9 @@ public sealed class DeckV22P2pSessionTests : IAsyncLifetime
     [Fact(DisplayName = "V22 원격 — 켜면(가짜 cloudflared) 터널이 Running이 되고 상태·서버세션에 반영된다")]
     public async Task EnableStartsTunnel()
     {
+        // The fake cloudflared below is a POSIX shell script and File.SetUnixFileMode is Unix-only, so this test
+        // covers the child-process path on Linux/macOS (the Linux job). Windows skips it instead of failing.
+        if (OperatingSystem.IsWindows()) return;
         var fake = Path.Combine(_dir.Path, "cloudflared");
         File.WriteAllText(fake, "#!/bin/sh\necho \"INF |  https://fake-otter-test.trycloudflare.com  |\"\nwhile true; do sleep 1; done\n");
         File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

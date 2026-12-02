@@ -35,6 +35,9 @@ public sealed class DeckV22TransportTests
     [Fact(DisplayName = "V22 터널 — 가짜 cloudflared 프로세스 기동·URL 수신·종료 정리")]
     public async Task TunnelProcessLifecycle()
     {
+        // The fake cloudflared is a POSIX shell script: it proves the child-process manager on Linux/macOS only.
+        // The Linux job runs this test; Windows skips it rather than pretending to test a script it cannot run.
+        if (OperatingSystem.IsWindows()) return;
         using var dir = new TempDir();
         var script = WriteFakeCloudflared(dir.Path, """
             #!/bin/sh
@@ -70,6 +73,8 @@ public sealed class DeckV22TransportTests
     [Fact(DisplayName = "V22 터널 — 주소를 못 받으면 타임아웃으로 실패하고 프로세스를 남기지 않는다")]
     public async Task TunnelStartupTimeout()
     {
+        // POSIX shell script again — verified by the Linux job, skipped on Windows.
+        if (OperatingSystem.IsWindows()) return;
         using var dir = new TempDir();
         var script = WriteFakeCloudflared(dir.Path, """
             #!/bin/sh
@@ -244,7 +249,8 @@ public sealed class DeckV22TransportTests
     {
         var path = Path.Combine(dir, "cloudflared");
         File.WriteAllText(path, body.Replace("\r\n", "\n"));
-        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
     }
 
