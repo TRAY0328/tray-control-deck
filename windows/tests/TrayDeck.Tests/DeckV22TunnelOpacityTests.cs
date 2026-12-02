@@ -97,7 +97,10 @@ public sealed class DeckV22TunnelOpacityTests : IAsyncLifetime
             var san = new SubjectAlternativeNameBuilder();
             san.AddDnsName("tunnel-relay.local");
             req.CertificateExtensions.Add(san.Build());
-            _cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
+            _cert = X509CertificateLoader.LoadPkcs12(
+                req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2)).Export(X509ContentType.Pfx),
+                null,
+                X509KeyStorageFlags.Exportable);
             Pin = Convert.ToBase64String(SHA256.HashData(_cert.PublicKey.ExportSubjectPublicKeyInfo()));
         }
 
