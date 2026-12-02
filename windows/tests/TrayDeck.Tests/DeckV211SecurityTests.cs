@@ -208,7 +208,6 @@ public sealed class SecurityV211HostTests : IAsyncLifetime
         Assert.Contains("\"ok\":true", body.Replace(" ", ""));
 
         // The HttpOnly cookie from /studio/ is the second accepted credential (EventSource cannot set a header).
-        var htmlFromPage = await (await Client().Http.GetAsync("/studio/")).Content.ReadAsStringAsync();
         // SocketsHttpHandler manages its own cookie jar by default and drops a manually set Cookie header, so use one
         // that does not — the point of the test is what the engine does with the cookie the page actually got.
         using (var handler = new SocketsHttpHandler
@@ -232,7 +231,23 @@ public sealed class SecurityV211HostTests : IAsyncLifetime
         }
 
         // The token the page actually carries is the one the API accepts — no second copy in this test.
-        var pageToken = System.Text.RegularExpressions.Regex.Match(htmlFromPage, "name=\"tray-studio-token\" content=\"([A-Za-z0-9_-]+)\"").Groups[1].Value;
+        // A cold Studio start can return the page before the UI assets are in place, so fetch with a short retry and
+        // report the real status instead of silently comparing against an empty string.
+        var pageToken = "";
+        var pageStatus = 0;
+        var pageHtml = "";
+        for (var attempt = 0; attempt < 10 && pageToken.Length == 0; attempt++)
+        {
+            using var page = await Client().Http.GetAsync("/studio/");
+            pageStatus = (int)page.StatusCode;
+            pageHtml = await page.Content.ReadAsStringAsync();
+            pageToken = System.Text.RegularExpressions.Regex
+                .Match(pageHtml, "name=\"tray-studio-token\"[^>]{0,80}content=\"([A-Za-z0-9_-]+)\"")
+                .Groups[1].Value;
+            if (pageToken.Length == 0 || pageToken != token) await Task.Delay(200);
+        }
+        Assert.True(pageToken.Length > 0,
+            "the served Studio page must carry the studio token (status=" + pageStatus + ", bytes=" + pageHtml.Length + ")");
         Assert.Equal(token, pageToken);
         var fromPage = await StudioPost("{\"op\":\"init\",\"args\":{}}", r =>
         {
