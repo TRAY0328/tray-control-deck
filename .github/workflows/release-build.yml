@@ -1,0 +1,372 @@
+이름: 릴리스 빌드
+
+# 하나의 커밋으로 모든 배송용 아티팩트를 빌드합니다.
+# Windows : TRAY_Control_Deck_Setup.exe / _EN.exe (.NET 10, 자체 포함 win-x64 + NSIS)
+# Linux : TRAY_Control_Deck_Linux_x64.tar.gz (.NET 10, 자체 포함 Linux-x64 호스트 + Studio/웹 데크)
+# macOS : TRAY_Control_Deck_macOS_arm64.tar.gz (.NET 10, 자체 포함 osx-arm64 호스트 + Studio/웹 데크)
+# Android : TRAY_Control_Deck_{Tablet,Tablet_EN,Phone,Phone_EN}.apk (JDK 17 · SDK 36 · Gradle)
+# iPhone/iPad에는 별도의 바이너리 파일이 필요하지 않습니다. Safari에서 엔진의 /deck 경로가 열리고 "홈 화면에 추가"를 클릭하면 PWA가 설치됩니다.
+# .ipa 파일은 생성되지 않습니다. .ipa 파일 생성에는 Apple 개발자 인증서가 필요하며, 이는 릴리스 노트에 명시되어 있습니다.
+
+에:
+  푸시:
+    태그: ['v*']
+  워크플로우_디스패치:
+    입력:
+      make_release:
+        설명: '이 실행에 대한 GitHub 릴리스를 생성/업데이트합니다.'
+        유형: 부울
+        기본값: false
+      꼬리표:
+        설명: '릴리스 태그(기본값: v<버전>)'
+        유형: 문자열
+        필수: 아니오
+
+권한:
+  내용: 쓰기
+
+동시성:
+  그룹: 릴리스 빌드-${{ github.ref }}
+  진행 중 취소: false
+
+환경:
+  닷넷 버전: '10.0.x'
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+채용 정보:
+  # ── 게이트: 빌드를 진행하기 전에 언어 카탈로그와 생성된 모듈이 일치해야 합니다.
+  i18n:
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-python@v5
+        사용 환경: { python-version: '3.12' }
+      - 이름: 카탈로그 게이트(키, 플레이스홀더, 번역, 한글 리터럴, 생성된 모듈)
+        실행: |
+          python3 scripts/i18n-build.py
+          python3 scripts/i18n-check.py
+          python3 scripts/plugins-build.py --check
+          git diff --exit-code --stat || (echo "::error::생성된 i18n 모듈 또는 plugins.js가 최신 버전이 아닙니다."; 종료 코드 1)
+
+
+  # ── OTA 웹 번들: 핫 업데이트 ZIP, APK/설치 파일 다운로드(플레이어 UI, 스튜디오 UI, 테마, 4개 언어 지원)
+  (# 프리셋 및 액션 카탈로그). 앱과 함께 버전이 지정되고, 이 체크아웃에 대해 검증되었으며, 아티팩트로 배포됩니다.
+  웹번들:
+    필요사항: i18n
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-python@v5
+        사용 환경: { python-version: '3.12' }
+      - 이름: 트레이덱 웹 번들 빌드-<버전>.zip
+        실행: |
+          버전=$(grep -oP '<버전>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)
+          "번들 버전 $VERSION"에 대해 에코합니다.
+          TRAY_BUNDLE_FIXED_TIME=1 python3 scripts/build-web-bundle.py --version "$VERSION"
+          python3 scripts/build-web-bundle.py --check "dist/tray-deck-web-bundle-$VERSION.zip"
+          (cd dist && sha256sum tray-deck-web-bundle-*.zip | tee web-bundle-sha256.txt)
+      - 이름: 매니페스트 요약
+        실행: |
+          unzip -p dist/tray-deck-web-bundle-*.zip bundle.json > /tmp/manifest.json
+          python3 -c "import json;m=json.load(open('/tmp/manifest.json'));print('version',m['version'],'min native',m['minNativeVersion'],'files',len(m['files']),'entry',m['entry'])"
+          echo "### OTA 번들" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> ​​$GITHUB_STEP_SUMMARY
+          cat dist/web-bundle-sha256.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> ​​$GITHUB_STEP_SUMMARY
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 웹 번들
+          경로: dist/tray-deck-web-bundle-*.zip
+          파일을 찾을 수 없는 경우: 오류
+
+  # ── UI 점검: 헤드리스 크로미움에서 실제 플레이어 및 스튜디오 페이지 (모든 화면 + v1.6.0의 10가지 상호 작용)
+  ui-check:
+    필요사항: i18n
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-python@v5
+        사용 환경: { python-version: '3.12' }
+      - 이름: Playwright Chromium 설치
+        실행: |
+          python3 -m pip install --upgrade pip playwright
+          python3 -m playwright install --with-deps chromium
+      - 이름: 모든 화면을 렌더링하고 상호 작용을 실행합니다 (v1.6.0 + v2.0.0 라이브 서페이스)
+        실행: |
+          python3 scripts/v16-render-check.py
+          python3 scripts/v18-render-check.py --out evidence/v2.0.0
+      - 사용 예: actions/upload-artifact@v4
+        if: 항상()
+        와 함께:
+          이름: ui-check-screens
+          경로: |
+            증거/v1.6.0/
+            증거/v2.0.0/
+          파일을 찾을 수 없는 경우: 경고
+
+  # ── Windows: 엔진 + 스튜디오 + 센서 도우미, 그리고 두 개의 NSIS 설치 프로그램
+  윈도우:
+    필요사항: i18n
+    실행 환경: 최신 Windows
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-dotnet@v4
+        포함 사항: { dotnet-version: '10.0.x' }
+
+      - 이름: 복원
+        실행: dotnet restore windows/TrayControlDeck.sln
+
+      - 이름: 단위 테스트(.NET)
+        실행: dotnet test windows/tests/TrayDeck.Tests/TrayDeck.Tests.csproj -c Release --logger "trx;LogFileName=dotnet-tests.trx" --results-directory artifacts/test-results
+
+      - 이름: 게시 엔진, 스튜디오 및 센서 도우미(Windows x64, 독립 실행형)
+        실행: |
+          foreach ($p in @('TrayDeck.Engine','TrayDeck.Studio','TrayDeck.SensorHelper')) {
+            dotnet publish "windows/src/$p" -c Release -r win-x64 --self-contained true -p:DebugType=none -o windows/out/app
+            $LASTEXITCODE가 0이 아니면 "게시 실패: $p"를 throw합니다.
+          }
+          New-Item -ItemType Directory -Force windows/out/app/tools | Out-Null
+          Copy-Item third_party/presentmon/PresentMon.exe windows/out/app/tools/
+          Copy-Item third_party/presentmon/LICENSE.txt windows/out/app/tools/PresentMon-LICENSE.txt
+
+      - 이름: NSIS 설치
+        실행: |
+          choco install nsis -y --no-progress
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - 이름: 설치 프로그램 빌드(한국어 우선 및 영어 우선)
+        실행: |
+          New-Item -ItemType Directory -Force dist | Out-Null; makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
+          makensis -V2 -DEN_EDITION -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup_EN.exe" installer/setup.nsi
+
+      - 이름: 서명/빌드 보고서
+        실행: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          "윈도우: $((Get-Item dist/TRAY_Control_Deck_Setup.exe).Length) 바이트 — 서명되지 않음(코드 서명 인증서 없음)" | Tee-Object -Append artifacts/signing.txt
+          "dotnet: $((dotnet --version))" | Tee-Object -Append artifacts/signing.txt
+
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 윈도우 설치 프로그램
+          경로: |
+            dist/TRAY_Control_Deck_Setup.exe
+            dist/TRAY_Control_Deck_Setup_EN.exe
+          파일을 찾을 수 없는 경우: 오류
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 윈도우 테스트
+          경로: artifacts/test-results
+          파일을 찾을 수 없는 경우: 경고
+
+  # ── Linux 호스트: 동일한 엔진 코어, 브라우저 Studio + 설치 가능한 웹 데크
+  리눅스:
+    필요사항: i18n
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-dotnet@v4
+        포함 사항: { dotnet-version: '10.0.x' }
+
+      - 이름: 단위 테스트(크로스 플랫폼 코어)
+        실행: dotnet test windows/tests/TrayDeck.Tests/TrayDeck.Tests.csproj -c Release
+
+      - 이름: 게시 호스트(Linux-x64, 자체 포함)
+        실행: |
+          dotnet publish windows/src/TrayDeck.Host/TrayDeck.Host.csproj -c Release -r linux-x64 --self-contained true \
+            -p:DebugType=none -p:DebugSymbols=false -o out/linux
+          ls -la out/linux | head -30
+          test -f out/linux/studio/index.html || (echo "::error::studio assets missing from the publish output"; exit 1)
+          test -f out/linux/webdeck/index.html || (echo "::error::web deck이 없습니다"; 종료 코드 1)
+
+      - 이름: 아카이브
+        실행: |
+          mkdir -p dist
+          cp docs/README_EN.md out/linux/README_EN.md
+          tar -C out -czf dist/TRAY_Control_Deck_Linux_x64.tar.gz linux
+
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 리눅스 호스트
+          경로: dist/TRAY_Control_Deck_Linux_x64.tar.gz
+          파일을 찾을 수 없는 경우: 오류
+
+  # ── macOS 호스트(Apple Silicon). iOS/iPadOS 측은 /deck에서 제공되는 PWA이며, .ipa 파일은 생성되지 않습니다.
+  macOS:
+    필요사항: i18n
+    실행 환경: macOS 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/setup-dotnet@v4
+        포함 사항: { dotnet-version: '10.0.x' }
+
+      - 이름: 게시 호스트(osx-arm64, 자체 포함)
+        실행: |
+          dotnet publish windows/src/TrayDeck.Host/TrayDeck.Host.csproj -c Release -r osx-arm64 --self-contained true \
+            -p:DebugType=none -p:DebugSymbols=false -o out/macos
+          테스트 -f out/macos/studio/index.html
+          test -f out/macos/webdeck/index.html
+          mkdir -p dist
+          cp docs/README_EN.md out/macos/README_EN.md
+          tar -C out -czf dist/TRAY_Control_Deck_macOS_arm64.tar.gz macos
+
+      - 이름: iOS용 메모
+        실행: echo "iOS/iPadOS는 설치 가능한 웹 데크(/deck)로 제공됩니다. .ipa 파일은 Apple 개발자 서명 인증서가 필요하며 생성되지 않습니다." >> $GITHUB_STEP_SUMMARY
+
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: macos-host
+          경로: dist/TRAY_Control_Deck_macOS_arm64.tar.gz
+          파일을 찾을 수 없는 경우: 오류
+
+  # ── 안드로이드: 태블릿 + 휴대폰, 한국어 우선 및 영어 우선 (동일한 applicationId, 동일한 versionCode)
+  기계적 인조 인간:
+    필요사항: i18n
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용: actions/setup-java@v4
+        포함: { 배포: temurin, java-version: '17' }
+      - 사용 예: actions/setup-python@v5
+        사용 환경: { python-version: '3.12' }
+      - 사용법: gradle/actions/setup-gradle@v4
+
+      - 이름: Android SDK 36 설치
+        실행: |
+          SDKM="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          예 | "$SDKM" --라이선스 > /dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+
+      - 이름: 릴리스 서명 키(선택 사항: 비밀 키)
+        id: 서명
+        환경:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+        실행: |
+          만약 [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PROPERTIES" ]이면,
+            mkdir -p 서명
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/tray-release.jks
+            echo "$KEYSTORE_PROPERTIES" > signing/keystore.properties
+            echo "mode=release-key" >> $GITHUB_OUTPUT
+            "릴리스 키가 있습니다. APK는 이 키로 서명됩니다." >> $GITHUB_STEP_SUMMARY
+          또 다른
+            echo "mode=debug-fallback" >> $GITHUB_OUTPUT
+            echo "::경고::ANDROID_KEYSTORE_BASE64 / KEYSTORE_PROPERTIES가 설정되지 않았습니다. APK는 디버그 키로 테스트 서명되며 릴리스 키 설치를 대체할 수 없습니다."
+            echo "**APK는 테스트 서명(디버그 키)되었습니다.** 릴리스 키 저장소 비밀 키가 제공되지 않았습니다." >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - 이름: 유닛 테스트, 린트, APK 릴리스 (한국어 우선)
+        작업 디렉토리: 안드로이드
+        실행: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:signingInfo :app:testTabletDebugUnitTest :app:lintTabletRelease :app:lintPhoneRelease :app:assembleTabletRelease :app:assemblePhoneRelease
+
+      - 이름: APK 릴리스 (기본 언어: 영어)
+        작업 디렉토리: 안드로이드
+        실행: ./gradlew --no-daemon -PtrayDefaultLang=en :app:assembleTabletRelease :app:assemblePhoneRelease
+
+      - 이름: 두 버전을 모두 모으세요 (한국어 버전이 먼저 출시되었고 영어 버전 이후에 재구축되어 파일이 섞이지 않습니다)
+        작업 디렉토리: 안드로이드
+        실행: |
+          ./gradlew --no-daemon :app:assembleTabletRelease :app:assemblePhoneRelease
+          mkdir -p ../dist ../artifacts
+          cp app/build/outputs/apk/tablet/release/app-tablet-release.apk ../dist/TRAY_Control_Deck_Tablet.apk
+          cp app/build/outputs/apk/phone/release/app-phone-release.apk ../dist/TRAY_Control_Deck_Phone.apk
+          ./gradlew --no-daemon -PtrayDefaultLang=en :app:assembleTabletRelease :app:assemblePhoneRelease
+          cp app/build/outputs/apk/tablet/release/app-tablet-release.apk ../dist/TRAY_Control_Deck_Tablet_EN.apk
+          cp app/build/outputs/apk/phone/release/app-phone-release.apk ../dist/TRAY_Control_Deck_Phone_EN.apk
+          cd ../dist && sha256sum *.apk | tee ../artifacts/apk-sha256.txt
+
+      - 이름: APK 서명 보고서
+        실행: |
+          {
+            "서명 모드: ${{ steps.signing.outputs.mode }}"를 출력합니다.
+            for f in dist/*.apk; do echo "$f $(stat -c %s "$f") bytes"; done
+          } | tee artifacts/apk-signing.txt
+
+      - 이름: 복사 테스트 및 린트 보고서
+        if: 항상()
+        실행: |
+          cp -r android/app/build/reports artifacts/ 2>/dev/null || true
+          cp android/app/build/test-results -r artifacts/ 2>/dev/null || true
+
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 안드로이드 앱
+          경로: dist/*.apk
+          파일을 찾을 수 없는 경우: 오류
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 안드로이드 보고서
+          경로: 아티팩트/
+          파일을 찾을 수 없는 경우: 경고
+
+  # ── 수집: 모든 아티팩트에 대한 체크섬 파일 하나씩, 그리고 요청 시 릴리스 파일 하나
+  풀어 주다:
+    필요 사항: [윈도우, 리눅스, 맥OS, 안드로이드, 웹번들, UI 체크]
+    실행 환경: 우분투 최신 버전
+    단계:
+      - 사용 예: actions/checkout@v4
+      - 사용 예: actions/download-artifact@v4
+        포함 조건: { path: dist, merge-multiple: true }
+
+      - 이름: 체크섬
+        실행: |
+          CD 디스트
+          ls -la
+          sha256sum TRAY_Control_Deck_Setup.exe TRAY_Control_Deck_Setup_EN.exe \
+                    TRAY_Control_Deck_Linux_x64.tar.gz TRAY_Control_Deck_macOS_arm64.tar.gz \
+                    TRAY_Control_Deck_Tablet.apk TRAY_Control_Deck_Tablet_EN.apk \
+                    TRAY_Control_Deck_Phone.apk TRAY_Control_Deck_Phone_EN.apk \
+                    tray-deck-web-bundle-*.zip > SHA256SUMS.txt
+          고양이 SHA256SUMS.txt
+
+      - 이름: 버전 및 서명 요약
+        실행: |
+          echo "### 아티팩트" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> ​​$GITHUB_STEP_SUMMARY
+          cat dist/SHA256SUMS.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> ​​$GITHUB_STEP_SUMMARY
+          if [ -f dist/apk-signing.txt ]; then echo '```' >> ​​$GITHUB_STEP_SUMMARY; cat dist/apk-signing.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> ​​$GITHUB_STEP_SUMMARY; fi
+
+      - 사용 예: actions/upload-artifact@v4
+        와 함께:
+          이름: 릴리스 아티팩트
+          경로: |
+            디스트/*
+          파일을 찾을 수 없는 경우: 오류
+
+      - 이름: Decide 릴리스
+        id: rel
+        환경:
+          입력 태그: ${{ inputs.tag }}
+        실행: |
+          만약 [ "${{ github.event_name }}" = "push" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]이면,
+            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            echo "make=true" >> $GITHUB_OUTPUT
+          elif [ "${{ inputs.make_release }}" = "true" ]; then
+            TAG="${INPUT_TAG:-v$(grep -oP '<Version>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)}"
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+            echo "make=true" >> $GITHUB_OUTPUT
+          또 다른
+            echo "make=false" >> $GITHUB_OUTPUT
+          fi
+
+      - 이름: GitHub 릴리스 생성 또는 업데이트
+        steps.rel.outputs.make == 'true'인 경우
+        환경:
+          GH_TOKEN: ${{ github.token }}
+          태그: ${{ steps.rel.outputs.tag }}
+        실행: |
+          참고 사항=docs/RELEASE_NOTES_EN.md
+          [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
+          # 파일만 전송: 병합된 아티팩트 폴더에는 보고서 디렉터리(reports/, test-results/)도 포함됩니다.
+          mapfile -t FILES < <(find dist -maxdepth 1 -type f -print | sort)
+          printf '%s\n' "${FILES[@]}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1;이면
+            gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          또 다른
+            gh release create "$TAG" "${FILES[@]}" --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
