@@ -1,0 +1,372 @@
+name: release-build
+
+# Builds every shipping artifact from one commit:
+#   Windows : TRAY_Control_Deck_Setup.exe / _EN.exe            (.NET 10, self-contained win-x64 + NSIS)
+#   Linux   : TRAY_Control_Deck_Linux_x64.tar.gz               (.NET 10, self-contained linux-x64 host + Studio/web deck)
+#   macOS   : TRAY_Control_Deck_macOS_arm64.tar.gz             (.NET 10, self-contained osx-arm64 host + Studio/web deck)
+#   Android : TRAY_Control_Deck_{Tablet,Tablet_EN,Phone,Phone_EN}.apk   (JDK 17 · SDK 36 · Gradle)
+# iPhone/iPad needs no separate binary: Safari opens /deck on the engine and "Add to Home Screen" installs the PWA.
+# An .ipa is NOT produced — that needs an Apple Developer certificate; this is stated in the release notes.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      make_release:
+        description: 'Create/update a GitHub Release for this run'
+        type: boolean
+        default: false
+      tag:
+        description: 'Release tag (default: v<version>)'
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  # ── gate: the language catalogue and generated modules must be consistent before anything is built
+  i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Catalogue gate (keys, placeholders, translations, Hangul literals, generated modules)
+        run: |
+          python3 scripts/i18n-build.py
+          python3 scripts/i18n-check.py
+          python3 scripts/plugins-build.py --check
+          git diff --exit-code --stat || (echo "::error::generated i18n modules or plugins.js are out of date"; exit 1)
+
+
+  # ── OTA web bundle: the hot-update ZIP the APK / Setup downloads (player UI, Studio UI, themes, four languages,
+  #    presets and the action catalogue). Versioned with the app, verified against this checkout, shipped as an artifact.
+  webbundle:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build tray-deck-web-bundle-<version>.zip
+        run: |
+          VERSION=$(grep -oP '<Version>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)
+          echo "bundle version $VERSION"
+          TRAY_BUNDLE_FIXED_TIME=1 python3 scripts/build-web-bundle.py --version "$VERSION"
+          python3 scripts/build-web-bundle.py --check "dist/tray-deck-web-bundle-$VERSION.zip"
+          (cd dist && sha256sum tray-deck-web-bundle-*.zip | tee web-bundle-sha256.txt)
+      - name: Manifest summary
+        run: |
+          unzip -p dist/tray-deck-web-bundle-*.zip bundle.json > /tmp/manifest.json
+          python3 -c "import json;m=json.load(open('/tmp/manifest.json'));print('version',m['version'],'min native',m['minNativeVersion'],'files',len(m['files']),'entry',m['entry'])"
+          echo "### OTA bundle" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat dist/web-bundle-sha256.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: dist/tray-deck-web-bundle-*.zip
+          if-no-files-found: error
+
+  # ── UI check: the real player and Studio pages in headless Chromium (every screen + the ten v1.6.0 interactions)
+  ui-check:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install Playwright Chromium
+        run: |
+          python3 -m pip install --upgrade pip playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Render every screen and run the interactions (v1.6.0 + v2.0.0 live surfaces)
+        run: |
+          python3 scripts/v16-render-check.py
+          python3 scripts/v18-render-check.py --out evidence/v2.0.0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-check-screens
+          path: |
+            evidence/v1.6.0/
+            evidence/v2.0.0/
+          if-no-files-found: warn
+
+  # ── Windows: engine + Studio + sensor helper, then two NSIS installers
+  windows:
+    needs: i18n
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+
+      - name: Restore
+        run: dotnet restore windows/TrayControlDeck.sln
+
+      - name: Unit tests (.NET)
+        run: dotnet test windows/tests/TrayDeck.Tests/TrayDeck.Tests.csproj -c Release --logger "trx;LogFileName=dotnet-tests.trx" --results-directory artifacts/test-results
+
+      - name: Publish engine, Studio and sensor helper (win-x64, self-contained)
+        run: |
+          foreach ($p in @('TrayDeck.Engine','TrayDeck.Studio','TrayDeck.SensorHelper')) {
+            dotnet publish "windows/src/$p" -c Release -r win-x64 --self-contained true -p:DebugType=none -o windows/out/app
+            if ($LASTEXITCODE -ne 0) { throw "publish failed: $p" }
+          }
+          New-Item -ItemType Directory -Force windows/out/app/tools | Out-Null
+          Copy-Item third_party/presentmon/PresentMon.exe windows/out/app/tools/
+          Copy-Item third_party/presentmon/LICENSE.txt windows/out/app/tools/PresentMon-LICENSE.txt
+
+      - name: Install NSIS
+        run: |
+          choco install nsis -y --no-progress
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build installers (Korean-first and English-first)
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null; makensis -V2 -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup.exe" installer/setup.nsi
+          makensis -V2 -DEN_EDITION -DAPPDIR="$PWD/windows/out/app" -DOUTFILE="$PWD/dist/TRAY_Control_Deck_Setup_EN.exe" installer/setup.nsi
+
+      - name: Signing / build report
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          "windows: $((Get-Item dist/TRAY_Control_Deck_Setup.exe).Length) bytes — unsigned (no code-signing certificate)" | Tee-Object -Append artifacts/signing.txt
+          "dotnet: $((dotnet --version))" | Tee-Object -Append artifacts/signing.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist/TRAY_Control_Deck_Setup.exe
+            dist/TRAY_Control_Deck_Setup_EN.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tests
+          path: artifacts/test-results
+          if-no-files-found: warn
+
+  # ── Linux host: same engine core, browser Studio + installable web deck
+  linux:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+
+      - name: Unit tests (cross-platform core)
+        run: dotnet test windows/tests/TrayDeck.Tests/TrayDeck.Tests.csproj -c Release
+
+      - name: Publish host (linux-x64, self-contained)
+        run: |
+          dotnet publish windows/src/TrayDeck.Host/TrayDeck.Host.csproj -c Release -r linux-x64 --self-contained true \
+            -p:DebugType=none -p:DebugSymbols=false -o out/linux
+          ls -la out/linux | head -30
+          test -f out/linux/studio/index.html || (echo "::error::studio assets missing from the publish output"; exit 1)
+          test -f out/linux/webdeck/index.html || (echo "::error::web deck missing"; exit 1)
+
+      - name: Archive
+        run: |
+          mkdir -p dist
+          cp docs/README_EN.md out/linux/README_EN.md
+          tar -C out -czf dist/TRAY_Control_Deck_Linux_x64.tar.gz linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-host
+          path: dist/TRAY_Control_Deck_Linux_x64.tar.gz
+          if-no-files-found: error
+
+  # ── macOS host (Apple silicon). The iOS/iPadOS side is the PWA served at /deck — no .ipa is produced.
+  macos:
+    needs: i18n
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+
+      - name: Publish host (osx-arm64, self-contained)
+        run: |
+          dotnet publish windows/src/TrayDeck.Host/TrayDeck.Host.csproj -c Release -r osx-arm64 --self-contained true \
+            -p:DebugType=none -p:DebugSymbols=false -o out/macos
+          test -f out/macos/studio/index.html
+          test -f out/macos/webdeck/index.html
+          mkdir -p dist
+          cp docs/README_EN.md out/macos/README_EN.md
+          tar -C out -czf dist/TRAY_Control_Deck_macOS_arm64.tar.gz macos
+
+      - name: Note on iOS
+        run: echo "iOS/iPadOS is served as the installable web deck (/deck) — an .ipa needs an Apple Developer signing certificate and is not produced." >> $GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-host
+          path: dist/TRAY_Control_Deck_macOS_arm64.tar.gz
+          if-no-files-found: error
+
+  # ── Android: tablet + phone, Korean-first and English-first (same applicationId, same versionCode)
+  android:
+    needs: i18n
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK 36
+        run: |
+          SDKM="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+
+      - name: Release signing key (optional secret)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PROPERTIES" ]; then
+            mkdir -p signing
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/tray-release.jks
+            echo "$KEYSTORE_PROPERTIES" > signing/keystore.properties
+            echo "mode=release-key" >> $GITHUB_OUTPUT
+            echo "Release key present — APKs will be signed with it." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "mode=debug-fallback" >> $GITHUB_OUTPUT
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / KEYSTORE_PROPERTIES are not set — APKs will be TEST-SIGNED with the debug key and cannot replace a release-key install."
+            echo "**APKs are test-signed (debug key)** — no release keystore secret was provided." >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Unit tests, lint, release APK (Korean-first)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:signingInfo :app:testTabletDebugUnitTest :app:lintTabletRelease :app:lintPhoneRelease :app:assembleTabletRelease :app:assemblePhoneRelease
+
+      - name: Release APK (English-first default language)
+        working-directory: android
+        run: ./gradlew --no-daemon -PtrayDefaultLang=en :app:assembleTabletRelease :app:assemblePhoneRelease
+
+      - name: Collect both editions (Korean-first rebuilt after the English pass so the files are never mixed up)
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :app:assembleTabletRelease :app:assemblePhoneRelease
+          mkdir -p ../dist ../artifacts
+          cp app/build/outputs/apk/tablet/release/app-tablet-release.apk ../dist/TRAY_Control_Deck_Tablet.apk
+          cp app/build/outputs/apk/phone/release/app-phone-release.apk ../dist/TRAY_Control_Deck_Phone.apk
+          ./gradlew --no-daemon -PtrayDefaultLang=en :app:assembleTabletRelease :app:assemblePhoneRelease
+          cp app/build/outputs/apk/tablet/release/app-tablet-release.apk ../dist/TRAY_Control_Deck_Tablet_EN.apk
+          cp app/build/outputs/apk/phone/release/app-phone-release.apk ../dist/TRAY_Control_Deck_Phone_EN.apk
+          cd ../dist && sha256sum *.apk | tee ../artifacts/apk-sha256.txt
+
+      - name: APK signing report
+        run: |
+          {
+            echo "signing mode: ${{ steps.signing.outputs.mode }}"
+            for f in dist/*.apk; do echo "$f $(stat -c %s "$f") bytes"; done
+          } | tee artifacts/apk-signing.txt
+
+      - name: Copy test and lint reports
+        if: always()
+        run: |
+          cp -r android/app/build/reports artifacts/ 2>/dev/null || true
+          cp android/app/build/test-results -r artifacts/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: dist/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: artifacts/
+          if-no-files-found: warn
+
+  # ── collect: one checksum file for every artifact, then a release when asked
+  release:
+    needs: [windows, linux, macos, android, webbundle, ui-check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+
+      - name: Checksums
+        run: |
+          cd dist
+          ls -la
+          sha256sum TRAY_Control_Deck_Setup.exe TRAY_Control_Deck_Setup_EN.exe \
+                    TRAY_Control_Deck_Linux_x64.tar.gz TRAY_Control_Deck_macOS_arm64.tar.gz \
+                    TRAY_Control_Deck_Tablet.apk TRAY_Control_Deck_Tablet_EN.apk \
+                    TRAY_Control_Deck_Phone.apk TRAY_Control_Deck_Phone_EN.apk \
+                    tray-deck-web-bundle-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Version and signing summary
+        run: |
+          echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat dist/SHA256SUMS.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f dist/apk-signing.txt ]; then echo '```' >> $GITHUB_STEP_SUMMARY; cat dist/apk-signing.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            dist/*
+          if-no-files-found: error
+
+      - name: Decide release
+        id: rel
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+            echo "make=true" >> $GITHUB_OUTPUT
+          elif [ "${{ inputs.make_release }}" = "true" ]; then
+            TAG="${INPUT_TAG:-v$(grep -oP '<Version>\K[^<]+' windows/src/TrayDeck.Core/TrayDeck.Core.csproj | head -1)}"
+            echo "tag=$TAG" >> $GITHUB_OUTPUT
+            echo "make=true" >> $GITHUB_OUTPUT
+          else
+            echo "make=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create or update the GitHub Release
+        if: steps.rel.outputs.make == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          NOTES=docs/RELEASE_NOTES_EN.md
+          [ -f "$NOTES" ] || NOTES=RELEASE_NOTES.md
+          # ship files only: the merged artifact folder also holds report directories (reports/, test-results/)
+          mapfile -t FILES < <(find dist -maxdepth 1 -type f -print | sort)
+          printf '%s\n' "${FILES[@]}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "${FILES[@]}" --title "TRAY Control Deck $TAG" --notes-file "$NOTES" --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
