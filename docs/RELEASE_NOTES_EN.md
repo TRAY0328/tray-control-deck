@@ -1,70 +1,65 @@
-# TRAY Control Deck v2.2.0 — remote access (P2P, account-free tunnel, end-to-end encryption)
+# TRAY Control Deck v2.2.1 — QR pairing fix (E2EE suite negotiation)
 
-**Operate the PC you left running at home from anywhere. There is no central server: no relay and no login server run
-by the developer. P2P connects over public STUN with a one-time QR invite; when that is blocked the engine starts an
-account-free Cloudflare Quick Tunnel. Every command is end-to-end encrypted between the PC and the deck, so even the
-tunnel provider sees only ciphertext.**
+**v2.2.0 could pair over QR and then never connect: the Android app stayed on screen with two errors repeating
+forever — “End-to-end encryption could not be negotiated” (`E2EE_FAILED`) and “Remote access is turned off on the PC”
+(`remote.state`). Both symptoms came from one bug, plus a reconnect loop that had no brake.**
 
-Native build: `versionCode 14` / `versionName 2.2.0`. The OTA bundle requires **minimum native 2.2.0**, because the
-tunnel and the E2EE layer live in the native engine: a 2.1.x app has to be replaced once with the new installer.
+Native build: `versionCode 15` / `versionName 2.2.1`. The OTA bundle is `tray-deck-web-bundle-2.2.1.zip`. Protocol v1,
+existing pairings and decks are unchanged; a 2.2.0 app takes this fix by installing the new APK once.
 
-## Encryption
+## Root cause 1 — the engine misread the deck's E2EE offer (no connection)
 
-- `Security/X25519.cs` implements RFC 7748 directly (with a P-256 fallback suite); the session key runs
-  X25519 → HKDF-SHA256 → AES-256-GCM with a key per direction, a 4-byte prefix plus an 8-byte counter nonce and a
-  128-frame replay window.
-- The handshake is a two-way proof signed with the pairing secret (derived from the device token and a per-device
-  salt), so a man in the middle or a downgrade cannot slip in. Both screens show an **8-digit confirmation code** and a
-  26-character key fingerprint to compare by eye.
-- A plaintext frame on a protected link is answered with `E2EE_STATE` and the link is closed.
+The server looked for **its own preferred suite name (X25519)** in the deck's `hello` offer list. The Android app can
+only run P-256 (Conscrypt has no X25519 on the supported API levels), so every phone was judged “this deck does not
+want encryption”: the PC marked the session online in plaintext while still handing out the per-device E2EE salt in
+`auth.ok`. The app took the salt, started the handshake, and the server answered `E2EE_FAILED` and closed the link
+because its own flag said E2EE had not been offered. QR pairing itself succeeded; the session never came up.
 
-## Tunnel
+Fix — `E2eeSuite.NegotiateSuite` picks the first suite from the supported list (`X25519`, `P-256`) that the deck
+actually offered. The salt is only sent to a deck that offered a usable suite, a handshake whose suite was not offered
+is refused with the same error instead of a silent downgrade, and `e2ee.ready` and the remote status JSON now report the
+suite that was really negotiated instead of the engine's preference.
 
-`cloudflared tunnel --url https://127.0.0.1:<port> --no-tls-verify --no-autoupdate` runs as a supervised child process:
-locate the binary, start it, parse the public address, wait for readiness, watch it every 30 seconds, restart with
-exponential backoff (up to five attempts) and clean up on exit. Without the binary the state says `missing` honestly
-and shows where to download it.
+## Root cause 2 — the reconnect loop had no brake and repeated every banner
 
-## P2P
+The refusal above never reached the app as a fatal error:
 
-Public STUN yields the public mapping that a one-time, expiring QR invite carries; the deck punches UDP and rides its
-own trust layer (fragmentation, sequence numbers, cumulative ACKs, retransmission, HMAC-authenticated control packets)
-under the E2EE frames.
+1. `Outcome.ENDED` called `backoff.reset()`, so the deck reconnected 0.5 s later, forever, with no growing delay.
+2. `remote.state` raised a toast on every session start regardless of whether anything changed.
+3. `error` frames raised a toast every time, with no de-duplication.
 
-## Switching and UI
+Together that produced the recorded stack of alternating messages.
 
-`RemoteAccessManager` governs LAN → P2P → tunnel and pushes state and the NAT verdict to Studio and the deck. A remote
-session drops into saver mode automatically (mini-view 5 fps, 45%, 640 px). Studio's connect view gains the remote card
-(mode badge, tunnel address and QR, P2P invite QR, NAT verdict, E2EE fingerprint and confirmation code, a link badge per
-session); the deck gains a 🔒 link badge and the confirmation-code sheet. 61 new i18n keys in four languages.
+Fix — `E2EE_FAILED` / `E2EE_REQUIRED` / `E2EE_STATE` now count as non-retryable: the deck shows one error and stops
+retrying (the retry button, or reopening the app, makes one fresh attempt). The backoff is reset only by a session that
+stayed up for 20 seconds or more. Identical toasts are dropped within a 10-second window, and `remote.state` only
+speaks when the value actually changes.
 
-## Kept from v2.1.1
-
-The five security fixes from v2.1.1 — path escape on `/deck` and `/studio`, the studio token and CSRF/DNS-rebinding
-checks on `/api/studio`, `profile.edit` injection, imported decks and presets, and the Home Assistant token — remain in
-place with their regression tests.
+The deck also starts a handshake only when the PC hands out both a salt and a suite this build can run, so an older PC
+or a plaintext LAN session is never dragged into a handshake that cannot finish.
 
 ## Verification
 
-- **315/315** .NET tests (276 existing + 39 new): E2EE round trips, replay window, tamper rejection, tunnel opacity
-  (the relay sees only `e2ee.data`), P2P session negotiation, LAN→P2P→tunnel switching, saver mode.
-- **18/18** C#↔JS E2EE interop: the browser web deck encrypts and decrypts with the same keys and nonces.
-- Studio connect view and web deck rendered in real Chromium (Playwright): 24 screens, zero JavaScript errors; the i18n
-  catalogue gate and the OTA bundle `--check` pass.
-- Windows installers, the Linux/macOS hosts and the four APKs are built by GitHub Actions from this tag.
+- **4 new regression tests** (`DeckV221QrPairTests`): a P-256-only deck receives the salt and suite, finishes the
+  handshake over real TLS and exchanges an encrypted ping/pong; a plaintext LAN deck stays online with no salt; a deck
+  offering only an unknown suite is not treated as encrypted and starts no handshake. All four pass.
+- Full .NET suite: 306 pass / 13 fail after the change versus 302 pass / 13 fail on the untouched v2.2.0 tree — the
+  failing set is identical (this Linux workroom cannot run the Windows-platform tests or the repository fixture path),
+  so there is no regression. CI re-runs the suite on Windows.
+- Installers, the Linux/macOS hosts and the four APKs are built by GitHub Actions from this tag.
 
 ## Known limits, stated plainly
 
-- A real Windows `cloudflared.exe`, a real Android device and traversal of a symmetric NAT were **not** tested here. The
-  tunnel manager is verified against a fake child process and P2P over loopback with a 15% loss simulation.
-- The **Android app has no P2P client in this release**: it does remote control over LAN direct and the tunnel (E2EE).
-  P2P runs on the PC (Windows) side.
-- Remote-path performance (RTT, frame rate) has not been measured; it needs a real connection.
-- The Windows installers and the APKs are **unsigned** (no code-signing certificate), so SmartScreen may warn.
+- A real Android device has **not** been used to re-test the QR flow here: the negotiation and handshake are verified
+  with a C# deck that reproduces the phone's exact offer (P-256 only) and against the real engine over TLS. Please
+  re-scan the QR on the tablet/phone and report what the app shows.
+- The Windows installers and APKs remain **unsigned** (no code-signing certificate), so SmartScreen may warn.
+- Everything v2.2.0 listed as untested stays untested: a real `cloudflared.exe`, symmetric-NAT traversal, and the
+  Android P2P client (still not part of this release — phones use LAN direct or the tunnel, both E2EE).
 
 ## Assets
 
 `TRAY_Control_Deck_Setup.exe`, `TRAY_Control_Deck_Setup_EN.exe`, `TRAY_Control_Deck_Tablet.apk`,
 `TRAY_Control_Deck_Tablet_EN.apk`, `TRAY_Control_Deck_Phone.apk`, `TRAY_Control_Deck_Phone_EN.apk`,
-`TRAY_Control_Deck_Linux_x64.tar.gz`, `TRAY_Control_Deck_macOS_arm64.tar.gz`, `tray-deck-web-bundle-2.2.0.zip`,
-`TRAY_Control_Deck_Source_v2.2.0.zip` and `SHA256SUMS.txt`.
+`TRAY_Control_Deck_Linux_x64.tar.gz`, `TRAY_Control_Deck_macOS_arm64.tar.gz`, `tray-deck-web-bundle-2.2.1.zip`,
+`TRAY_Control_Deck_Source_v2.2.1.zip` and `SHA256SUMS.txt`.

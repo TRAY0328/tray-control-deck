@@ -161,6 +161,10 @@ class DeckClient(
     @Volatile private var lastInbound = System.currentTimeMillis()
     private val backoff = Backoff()
     @Volatile private var stopped = true
+    // v2.2.1: one toast per distinct message — the reconnect loop used to add the same banner on every attempt.
+    private var lastToastText: String? = null
+    private var lastToastAt = 0L
+    @Volatile private var lastRemoteEnabled: Boolean? = null
 
     // ───────────── pairing ─────────────
 
@@ -258,8 +262,20 @@ class DeckClient(
         if (_state.value.canControl) _state.value = LinkState.OFFLINE
     }
 
-    /** Network-available callback / user retry: skip the remaining backoff. */
-    fun retryNow() { backoff.reset(); kick.trySend(Unit) }
+    /** Network-available callback / user retry: skip the remaining backoff. Also revives a loop that stopped on a fatal error. */
+    fun retryNow() {
+        backoff.reset()
+        if (loopJob?.isActive == true) kick.trySend(Unit) else start()
+    }
+
+    /** v2.2.1: identical text inside the window is dropped, so a retry loop cannot stack the same banner. */
+    private fun toast(message: String, windowMs: Long = 10_000) {
+        if (message.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (message == lastToastText && now - lastToastAt < windowMs) return
+        lastToastText = message; lastToastAt = now
+        _events.tryEmit(DeckEvent.Toast(message))
+    }
 
     private suspend fun runLoop() {
         while (scope.isActive && !stopped) {
@@ -268,6 +284,7 @@ class DeckClient(
             _state.value = if (backoff.attempt == 0) LinkState.CONNECTING else LinkState.RECONNECTING
             val client = PinnedTrustManager.client(PinnedTrustManager(rec.spkiPin))
             http = client
+            val attemptStartedAt = System.currentTimeMillis()
             var candidates = (listOfNotNull(rec.lastAddress) + rec.addresses).distinct()
             var outcome = trySession(client, rec, token, candidates)
             if (outcome == Outcome.UNREACHABLE) {
@@ -283,9 +300,12 @@ class DeckClient(
             }
             when (outcome) {
                 Outcome.TERMINAL -> return
-                Outcome.ENDED -> { reconnects++; backoff.reset() }
+                Outcome.ENDED -> reconnects++
                 Outcome.UNREACHABLE -> if (_error.value?.code != "HOST_KEY_CHANGED") _error.value = LinkError("NETWORK_UNREACHABLE", ErrorText.of("NETWORK_UNREACHABLE"))
             }
+            // v2.2.1: only a session that actually stayed up clears the backoff. Resetting it on every end was what
+            // turned an immediately-refused session into an endless 0.5 s reconnect (and toast) loop.
+            if (System.currentTimeMillis() - attemptStartedAt >= 20_000) backoff.reset()
             if (_state.value !in setOf(LinkState.REVOKED, LinkState.HOST_KEY_CHANGED, LinkState.VERSION_MISMATCH)) _state.value = LinkState.OFFLINE
             val wait = backoff.next()
             withTimeoutOrNull(wait) { kick.receive() }
@@ -349,7 +369,12 @@ class DeckClient(
                             val cipher = e2ee
                             val c = env.body["c"]?.jsonPrimitive?.contentOrNull
                             val plain = if (cipher != null && c != null) cipher.open(E2eeSuite.fromB64u(c)) else null
-                            if (plain == null) { log("e2ee frame rejected"); socket.cancel(); return Outcome.TERMINAL }
+                            if (plain == null) {
+                                log("e2ee frame rejected")
+                                fail(LinkState.OFFLINE, "E2EE_FAILED", ErrorText.of("E2EE_FAILED"))
+                                toast(ErrorText.of("E2EE_FAILED"))
+                                socket.cancel(); return Outcome.TERMINAL
+                            }
                             env = EnvelopeCodec.parse(String(plain, Charsets.UTF_8)) ?: continue
                         }
                         val r = handle(env.type, env.body, rec, token)
@@ -402,13 +427,18 @@ class DeckClient(
                 remotePaused = b.bool("remotePaused") == true
                 b.obj("wol")?.let { w -> w.str("mac")?.let { creds.updateWol(WolInfo(it, w.str("broadcast"), w.str("ip"), w.str("adapter"), w.long("port")?.toInt() ?: 9)) } }
                 connectedAddress?.let { creds.updateAddresses(it) }
-                backoff.reset(); _error.value = null
+                _error.value = null
                 linkMode = b.str("linkMode") ?: "lan"
                 b.str("e2eeSalt")?.let { e2eeSalt = it; creds.updateE2eeSalt(it) }
+                // v2.2.1: start the handshake only when the PC hands out a salt AND names a suite this build can run.
+                // Starting it blind (v2.2.0 did, for any stored salt) made every retry end in E2EE_FAILED.
+                val offeredSuites = (b["e2ee"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                val suite = b.str("e2eeSuite")?.takeIf { it in E2eeSuite.supported }
+                    ?: E2eeSuite.supported.firstOrNull { it in offeredSuites }
                 val salt = b.str("e2eeSalt") ?: e2eeSalt ?: rec.e2eeSalt
-                if (salt != null) {
+                if (salt != null && suite != null) {
                     // v2.2.0: from here the session has to be encrypted before anything else is accepted.
-                    val hs = E2eeHandshake(E2eeSuite.psk(token, E2eeSuite.fromB64u(salt)), b.str("hostId") ?: rec.hostId, rec.deviceId)
+                    val hs = E2eeHandshake(E2eeSuite.psk(token, E2eeSuite.fromB64u(salt)), b.str("hostId") ?: rec.hostId, rec.deviceId, suite)
                     e2eeHandshake = hs
                     sendRaw("e2ee.client", hs.offer())
                 } else {
@@ -421,7 +451,12 @@ class DeckClient(
                 val hs = e2eeHandshake
                 if (hs != null) {
                     try { sendRaw("e2ee.confirm", hs.accept(b)) }
-                    catch (e: Exception) { log("e2ee handshake failed: ${e.message}"); fail(LinkState.OFFLINE, "E2EE_FAILED", ErrorText.of("E2EE_FAILED")); return Outcome.TERMINAL }
+                    catch (e: Exception) {
+                        log("e2ee handshake failed: ${e.message}")
+                        fail(LinkState.OFFLINE, "E2EE_FAILED", ErrorText.of("E2EE_FAILED"))
+                        toast(ErrorText.of("E2EE_FAILED"))
+                        return Outcome.TERMINAL
+                    }
                 }
             }
             "e2ee.ready" -> {
@@ -437,7 +472,13 @@ class DeckClient(
                     deviceState?.let { sendRaw("device.state", it) }
                 }
             }
-            "remote.state" -> _events.tryEmit(DeckEvent.Toast(if (b.bool("enabled") == true) Ui.t("원격 접속이 켜져 있습니다") else Ui.t("원격 접속이 꺼져 있습니다")))
+            // v2.2.1: the PC sends this on every session start; only a real change deserves a banner (and never twice).
+            "remote.state" -> {
+                val enabled = b.bool("enabled") == true
+                if (lastRemoteEnabled != null && lastRemoteEnabled != enabled)
+                    toast(if (enabled) Ui.t("원격 접속이 켜져 있습니다") else Ui.t("원격 접속이 꺼져 있습니다"))
+                lastRemoteEnabled = enabled
+            }
             "error" -> {
                 val code = b.str("code") ?: "INTERNAL_ERROR"
                 val e = LinkError(code, b.str("message") ?: ErrorText.of(code), b.str("hint"))
@@ -445,9 +486,15 @@ class DeckClient(
                     "DEVICE_REVOKED" -> { fail(LinkState.REVOKED, code, e.message); creds.clear(); return Outcome.TERMINAL }
                     "AUTH_REQUIRED" -> if (httpToken == null) { fail(LinkState.REVOKED, code, e.message); return Outcome.TERMINAL }
                     "VERSION_MISMATCH" -> { fail(LinkState.VERSION_MISMATCH, code, e.message); return Outcome.TERMINAL }
+                    // v2.2.1: an e2ee refusal cannot be fixed by reconnecting — stop instead of hammering the PC.
+                    "E2EE_FAILED", "E2EE_REQUIRED", "E2EE_STATE" -> {
+                        fail(LinkState.OFFLINE, code, e.message)
+                        toast(e.message + (e.hint?.let { "\n$it" } ?: ""))
+                        return Outcome.TERMINAL
+                    }
                     else -> {
                         b.str("requestId")?.let { rid -> pendingRequests.remove(rid)?.let { tile -> setRun(tile, TileRun(RunState.FAILED, e.message, code)) } }
-                        _events.tryEmit(DeckEvent.Toast(e.message + (e.hint?.let { "\n$it" } ?: "")))
+                        toast(e.message + (e.hint?.let { "\n$it" } ?: ""))
                     }
                 }
             }
@@ -472,7 +519,7 @@ class DeckClient(
                     "UNKNOWN_OUTCOME" -> TileRun(RunState.UNKNOWN, ErrorText.of("UNKNOWN_OUTCOME", b.str("message")), st)
                     else -> TileRun(RunState.FAILED, ErrorText.of(b.str("code"), b.str("message")) + (b.str("hint")?.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""), b.str("code"))
                 })
-                if (b.str("code") == "REVISION_STALE") _events.tryEmit(DeckEvent.Toast(ErrorText.of("REVISION_STALE")))
+                if (b.str("code") == "REVISION_STALE") toast(ErrorText.of("REVISION_STALE"))
             }
             "control.state" -> {
                 val tile = b.str("tileId"); val v = b.num("value")

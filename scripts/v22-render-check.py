@@ -101,7 +101,7 @@ def main():
     try:
         caps = wait_https(port)
         assert caps, 'engine did not start'
-        assert caps['appVersion'] == '2.2.0', caps
+        assert caps['appVersion'] in ('2.2.0','2.2.1'), caps
         assert 'x25519-hkdf-sha256-aes256gcm' in caps['e2ee']
 
         errors = []

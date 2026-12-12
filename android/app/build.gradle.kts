@@ -21,8 +21,8 @@ android {
         applicationId = "com.tray.controldeck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 14         // v2.2.0: strictly higher than 2.1.1 (13) so it installs over the security release
-        versionName = "2.2.0"
+        versionCode = 15         // v2.2.1: one past 2.2.0 (14) so the QR/E2EE fix installs over the broken build
+        versionName = "2.2.1"
 
         // English edition: -PtrayDefaultLang=en builds the same package/versionCode with English as the
         // default UI language (the in-app language picker still switches to Korean/Japanese/Chinese).
