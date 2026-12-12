@@ -248,7 +248,9 @@ public sealed class RemoteAccessManager : IAsyncDisposable
             ["e2ee"] = new JsonObject
             {
                 ["required"] = true,
-                ["suite"] = E2eeSuite.Name,
+                // v2.2.1: report the suite the last encrypted session actually negotiated, not the engine's preference.
+                ["suite"] = sessions.LastOrDefault(s => s.E2ee is not null)?.E2ee?.Suite ?? E2eeSuite.Name,
+                ["supported"] = new JsonArray(E2eeSuite.Supported.Select(x => (JsonNode)x).ToArray()),
                 ["remoteSessions"] = remoteSessions.Count,
                 ["encryptedSessions"] = sessions.Count(s => s.E2ee is not null),
                 ["fingerprint"] = sessions.LastOrDefault(s => s.E2ee is not null)?.E2ee?.Fingerprint,
@@ -258,7 +260,7 @@ public sealed class RemoteAccessManager : IAsyncDisposable
             },
             ["sessions"] = new JsonArray(sessions.Select(s => (JsonNode)new JsonObject
             {
-                ["device"] = s.DeviceName, ["link"] = s.LinkMode, ["e2ee"] = s.E2ee is not null,
+                ["device"] = s.DeviceName, ["link"] = s.LinkMode, ["e2ee"] = s.E2ee is not null, ["suite"] = s.E2ee?.Suite,
                 ["fingerprint"] = s.E2ee?.Fingerprint, ["code"] = s.E2ee?.ConfirmationCode(), ["encryptedSent"] = s.E2ee?.Sent, ["encryptedReceived"] = s.E2ee?.Received,
                 ["replayRejected"] = s.E2ee?.ReplayRejected, ["tamperRejected"] = s.E2ee?.TamperRejected,
             }).ToArray()),

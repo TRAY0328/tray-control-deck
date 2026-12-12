@@ -84,6 +84,8 @@ public sealed class TestDeckClient : IAsyncDisposable
     public E2eeHandshake? Handshake { get; private set; }
     public JsonObject? E2eeReady { get; private set; }
     public string? E2eeSalt { get; private set; }
+    /// <summary>v2.2.1: the suites this test deck lists in hello (defaults to the engine's preferred X25519).</summary>
+    public string[]? OfferedSuites { get; private set; }
     private readonly TaskCompletionSource _e2eeKey = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int PlaintextFramesAfterE2ee { get; private set; }
     public string TokenForTest { get; set; } = "";
@@ -121,24 +123,25 @@ public sealed class TestDeckClient : IAsyncDisposable
         return (deviceId, st["deviceToken"]?.ToString() ?? "");
     }
 
-    public async Task ConnectAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null, (string name, string value)[]? headers = null)
+    public async Task ConnectAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null, (string name, string value)[]? headers = null, string[]? suites = null, bool negotiate = true)
     {
         Ws = new ClientWebSocket();
         Ws.Options.RemoteCertificateValidationCallback = (_, c, _, _) => PinMatches(c, _pin);
         foreach (var (n, v) in headers ?? []) Ws.Options.SetRequestHeader(n, v);
         await Ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_port}/v1/ws"), CancellationToken.None);
         Link = new WebSocketLink(Ws);
-        await HandshakeAsync(deviceId, token, versions, expectOk, e2ee, salt);
+        await HandshakeAsync(deviceId, token, versions, expectOk, e2ee, salt, suites, negotiate);
     }
 
     /// <summary>Runs the deck half of hello → auth → E2EE over whatever transport already carries the session (P2P link included).</summary>
-    public async Task HandshakeAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null)
+    public async Task HandshakeAsync(string deviceId, string token, int[]? versions = null, bool expectOk = true, bool e2ee = false, string? salt = null, string[]? suites = null, bool negotiate = true)
     {
         if (Link is null) throw new InvalidOperationException("link first");
         _reader = Task.Run(ReadLoop);
         DeviceIdForTest = deviceId;
+        OfferedSuites = suites;
         var hello = new JsonObject { ["protocolVersions"] = new JsonArray((versions ?? [1]).Select(v => (JsonNode)v).ToArray()), ["deviceId"] = deviceId };
-        if (e2ee) hello["e2ee"] = new JsonArray((JsonNode)E2eeSuite.Name);
+        if (e2ee) hello["e2ee"] = new JsonArray((suites ?? [E2eeSuite.Name]).Select(s => (JsonNode)s).ToArray());
         await SendAsync("hello", hello);
         if (versions is not null && !versions.Contains(1)) return;
         var ch = await WaitFor("auth.challenge");
@@ -148,7 +151,7 @@ public sealed class TestDeckClient : IAsyncDisposable
         E2eeSalt = salt ?? AuthOk["e2eeSalt"]?.ToString();
         HttpToken = AuthOk["httpToken"]!.ToString();
         Http.DefaultRequestHeaders.Authorization = new("Bearer", HttpToken);
-        if (e2ee) await NegotiateE2eeAsync(token);
+        if (e2ee && negotiate) await NegotiateE2eeAsync(token);
     }
 
     /// <summary>Connects over an already-established link (the UDP P2P path) instead of a TLS WebSocket.</summary>
@@ -183,7 +186,9 @@ public sealed class TestDeckClient : IAsyncDisposable
     {
         Assert.False(string.IsNullOrEmpty(E2eeSalt), "server did not hand out an E2EE salt");
         var psk = E2eeSuite.Psk(token, E2eeHandshake.FromB64(E2eeSalt!));
-        Handshake = E2eeHandshake.Client(psk, AuthOk!["hostId"]?.ToString() ?? "", DeviceIdForTest);
+        // v2.2.1: the deck runs the suite the server acknowledged (Android has only P-256).
+        var suite = AuthOk!["e2eeSuite"]?.ToString() is { Length: > 0 } acked ? acked : OfferedSuites is { Length: > 0 } o ? o[0] : E2eeSuite.Name;
+        Handshake = E2eeHandshake.Client(psk, AuthOk!["hostId"]?.ToString() ?? "", DeviceIdForTest, suite);
         await SendAsync(MessageTypes.E2eeClient, JsonNode.Parse(Handshake.ClientOffer()) as JsonObject ?? new JsonObject());
         var reply = (await WaitFor(MessageTypes.E2eeServer))["body"]!.ToJsonString();
         var confirm = Handshake.ClientConfirm(reply);

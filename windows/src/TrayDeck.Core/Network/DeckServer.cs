@@ -121,8 +121,10 @@ public sealed class ClientSession
     /// <summary>v2.2.0: how this session reached the PC — "lan" (direct TLS), "tunnel" (cloudflared) or "p2p" (UDP).</summary>
     public string LinkMode { get; internal set; } = "lan";
     public bool IsRemote => LinkMode != "lan";
-    /// <summary>v2.2.0: the deck offered the E2EE suite in hello.</summary>
+    /// <summary>v2.2.0: the deck offered at least one E2EE suite we can run in hello.</summary>
     public bool E2eeOffered { get; internal set; }
+    /// <summary>v2.2.1: the suite both sides settled on (first supported one the deck offered).</summary>
+    public string? E2eeSuiteName { get; internal set; }
     /// <summary>v2.2.0: E2EE is mandatory on this session (any link that is not direct LAN).</summary>
     public bool E2eeRequired { get; internal set; }
     public E2eeSession? E2ee { get; internal set; }
@@ -489,8 +491,12 @@ public sealed partial class DeckServer : IAsyncDisposable
                     if (e.Type != MessageTypes.Hello) { s.SendError(ErrorCodes.AuthRequired); s.Close(WebSocketCloseStatus.PolicyViolation, "hello required"); return; }
                     s.Locale = ErrorCodes.NormalizeLang(e.Body.GetString("locale", 32));
                     s.AppVersion = e.Body.GetString("appVersion", 32);
-                    var e2ee = e.Body["e2ee"] as JsonArray;
-                    s.E2eeOffered = e2ee is not null && e2ee.Any(v => v?.ToString() == E2eeSuite.Name);
+                    // v2.2.1: the deck offers the suites it can actually run. Android's Conscrypt only has P-256, so
+                    // accepting nothing but the engine's preferred X25519 made every phone look like it had not asked
+                    // for encryption — the PC then refused the handshake the phone had just started (E2EE_FAILED) and
+                    // the app retried in a loop. Negotiate on the whole supported list instead.
+                    s.E2eeSuiteName = E2eeSuite.NegotiateSuite(e.Body["e2ee"] as JsonArray);
+                    s.E2eeOffered = s.E2eeSuiteName is not null;
                     // A remote (tunnel/p2p) link never proceeds without the end-to-end layer, even if the deck forgot to ask.
                     if (s.E2eeRequired && !s.E2eeOffered)
                     {
@@ -539,14 +545,17 @@ public sealed partial class DeckServer : IAsyncDisposable
                             salt = CryptoUtil.RandomB64Url(32);
                             _engine.Devices.SetE2eeSalt(dev.DeviceId, salt);
                         }
-                        s.E2eeSaltB64 = salt;
+                        // v2.2.1: hand the pairing salt out only to a deck that will actually encrypt. Giving it to a
+                        // plaintext deck made the app start a handshake the server then refused.
+                        s.E2eeSaltB64 = s.E2eeOffered ? salt : null;
                         _engine.Devices.Seen(dev.DeviceId, s.Remote?.ToString());
                         s.Send(MessageTypes.AuthOk, new JsonObject
                         {
                             ["sessionId"] = s.Session.SessionId, ["httpToken"] = s.Session.HttpToken, ["expiresAt"] = s.Session.ExpiresUtc.ToString("O"),
                             ["deviceName"] = dev.FriendlyName, ["wol"] = _engine.WolInfo(), ["remotePaused"] = _engine.RemotePaused,
                             ["heartbeatSec"] = (int)HeartbeatInterval.TotalSeconds,
-                            ["hostId"] = _engine.Identity.HostId, ["linkMode"] = s.LinkMode, ["e2eeRequired"] = s.E2eeRequired, ["e2eeSalt"] = salt,
+                            ["hostId"] = _engine.Identity.HostId, ["linkMode"] = s.LinkMode, ["e2eeRequired"] = s.E2eeRequired,
+                            ["e2eeSalt"] = s.E2eeOffered ? (JsonNode?)salt : null, ["e2eeSuite"] = s.E2eeSuiteName,
                             ["remote"] = _engine.RemoteAccess?.StatusJson(),
                             ["e2ee"] = new JsonArray(E2eeSuite.Supported.Select(x => (JsonNode)x).ToArray()),
                         });
@@ -683,6 +692,7 @@ public sealed partial class DeckServer : IAsyncDisposable
             {
                 var psk = E2eeSuite.Psk(s.AuthToken, E2eeHandshake.FromB64(s.E2eeSaltB64));
                 var suite = E2eeSuite.SuiteInOffer(e.Body.ToJsonString()) ?? throw new E2eeException("SUITE_MISMATCH", "no supported suite in offer");
+                s.E2eeSuiteName = suite;
                 var hs = E2eeHandshake.Server(psk, _engine.Identity.HostId, s.DeviceId!, suite);
                 var reply = hs.ServerReply(e.Body.ToJsonString());
                 s.Handshake = hs;
@@ -715,13 +725,14 @@ public sealed partial class DeckServer : IAsyncDisposable
         }
         try
         {
+            var suite = s.Handshake.Suite;
             s.Handshake.ServerVerify(e.Body.ToJsonString());
             var session = s.Handshake.Finish();
             // e2ee.ready goes out in the clear (it carries no secret beyond the fingerprint the two screens compare),
             // then every later frame is sealed.
             s.Send(MessageTypes.E2eeReady, new JsonObject
             {
-                ["suite"] = E2eeSuite.Name, ["fingerprint"] = session.Fingerprint, ["sas"] = session.Sas,
+                ["suite"] = suite, ["fingerprint"] = session.Fingerprint, ["sas"] = session.Sas,
                 ["code"] = session.ConfirmationCode(), ["linkMode"] = s.LinkMode,
                 ["establishedAt"] = session.EstablishedUtc.ToString("O"),
             });

@@ -75,6 +75,20 @@ public static class E2eeSuite
         catch { return null; }
     }
 
+    /// <summary>
+    /// v2.2.1: the suite to use for a deck's hello offer list. The deck lists what it can run (Android only has P-256),
+    /// and the engine picks the first entry of <see cref="Supported"/> it names — null when it offered nothing usable.
+    /// </summary>
+    public static string? NegotiateSuite(System.Text.Json.Nodes.JsonArray? offered)
+    {
+        if (offered is null) return null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var v in offered)
+            if (v is System.Text.Json.Nodes.JsonValue jv && jv.TryGetValue<string>(out var name) && !string.IsNullOrEmpty(name))
+                names.Add(name);
+        return Supported.FirstOrDefault(names.Contains);
+    }
+
     public static byte[] Sha256(ReadOnlySpan<byte> data) => SHA256.HashData(data);
 }
 
@@ -92,6 +106,8 @@ public static class E2eeSuite
 public sealed class E2eeHandshake
 {
     public bool IsServer { get; }
+    /// <summary>The suite this handshake runs (chosen from the client's offer).</summary>
+    public string Suite => _suite;
     public byte[] Epk { get; }
     public byte[] Nonce { get; }
     public string? PeerEpkB64 { get; private set; }
@@ -204,7 +220,9 @@ public sealed class E2eeHandshake
         var s2c = okm[32..64];
         var c2sPrefix = okm[64..68];
         var s2cPrefix = okm[68..72];
-        return E2eeSession.Create(IsServer, c2s, s2c, c2sPrefix, s2cPrefix, _psk, _transcript!, Fingerprint, Sas);
+        var session = E2eeSession.Create(IsServer, c2s, s2c, c2sPrefix, s2cPrefix, _psk, _transcript!, Fingerprint, Sas);
+        session.Suite = _suite;
+        return session;
     }
 
     private void DeriveShared()
@@ -291,6 +309,8 @@ public sealed class E2eeSession
 
     public string Fingerprint { get; }
     public string Sas { get; }
+    /// <summary>v2.2.1: the suite this session negotiated (P-256 for Android, X25519 when the deck supports it).</summary>
+    public string Suite { get; internal set; } = E2eeSuite.Name;
     public long Sent { get; private set; }
     public long Received { get; private set; }
     public long ReplayRejected { get; private set; }
